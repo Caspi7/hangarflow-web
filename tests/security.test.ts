@@ -5,31 +5,24 @@ import { resetDatabaseForTests } from "../db/repository.ts";
 import { checks, mutations, taskCards } from "../db/schema.ts";
 import aiAdviseHandler from "../netlify/functions/ai-advise.ts";
 import auditHandler from "../netlify/functions/audit.ts";
+import authHandler from "../netlify/functions/auth.ts";
 import checksHandler from "../netlify/functions/checks.ts";
 import mutationsHandler from "../netlify/functions/mutations.ts";
+import { AUTH_RATE_LIMIT_MAX_ATTEMPTS, AUTH_RATE_LIMIT_WINDOW_MS } from "../shared/auth.ts";
 import { AI_RATE_LIMIT_MAX_REQUESTS, AI_RATE_LIMIT_WINDOW_MS, redactPii } from "../shared/security.ts";
 import type { AiAuditLog } from "../shared/types.ts";
 
 const demoCard = { checkId: "CHK-2025-06", cardId: "CARD-013" };
 const piiQuestion = "Contact planner@example.com or +31 6 12345678 about ID 123456789 for PH-BVA.";
 
-function request(path: string, method: "GET" | "POST" = "GET", body?: object, ip?: string): Request {
+function request(
+  path: string, method: "GET" | "POST" = "GET", body?: object, ip?: string, cookie?: string,
+): Request {
   const headers = new Headers();
   if (body) headers.set("content-type", "application/json");
   if (ip) headers.set("x-forwarded-for", ip);
+  if (cookie) headers.set("Cookie", cookie);
   return new Request("http://localhost" + path, { method, headers, body: body && JSON.stringify(body) });
-}
-
-async function loadDemo(): Promise<void> {
-  const response = await checksHandler(request("/api/checks/demo", "POST"));
-  expect(response.status, await response.text()).toBe(201);
-}
-
-async function auditLogs(): Promise<AiAuditLog[]> {
-  const response = await auditHandler(request("/api/audit"));
-  expect(response.status).toBe(200);
-  const { logs } = await response.json() as { logs: AiAuditLog[] };
-  return logs;
 }
 
 async function planningRows() {
@@ -66,7 +59,7 @@ it("keeps API keys and database credentials out of built browser JavaScript", as
   const scripts = await browserScripts();
   expect(scripts.length).toBeGreaterThan(0);
   for (const { name, code } of scripts) {
-    // The security UI names GEMINI_API_KEY in help text and example prompts.
+    // Test & Debug names GEMINI_API_KEY in help text and example prompts.
     expect(/\b(?:sk-|AIza)[\w-]{8,}/.test(code), name + " contains an API key").toBe(false);
     expect(/\b(?:GEMINI_API_KEY|OPENAI_API_KEY|DATABASE_URL)["']?\s*[:=]\s*["'][^"' \r\n]+["']/.test(code),
       name + " contains a server environment value").toBe(false);
@@ -84,10 +77,39 @@ it("redacts email addresses, Dutch mobile numbers, BSN-like IDs, and aircraft re
 });
 
 describe("security controls through the API", () => {
+  let setCookie: string;
+  let sessionCookie: string;
+
+  function authenticatedRequest(path: string, method: "GET" | "POST" = "GET", body?: object, ip?: string): Request {
+    return request(path, method, body, ip, sessionCookie);
+  }
+
+  async function loadDemo(): Promise<void> {
+    const response = await checksHandler(authenticatedRequest("/api/checks/demo", "POST"));
+    expect(response.status, await response.text()).toBe(201);
+  }
+
+  async function auditLogs(): Promise<AiAuditLog[]> {
+    const response = await auditHandler(authenticatedRequest("/api/audit"));
+    expect(response.status).toBe(200);
+    const { logs } = await response.json() as { logs: AiAuditLog[] };
+    return logs;
+  }
+
   beforeEach(async () => {
     vi.stubEnv("DATABASE_URL", undefined);
     vi.stubEnv("GEMINI_API_KEY", undefined);
+    vi.stubEnv("DEMO_LEAD_PASSWORD", undefined);
     await resetDatabaseForTests();
+
+    const login = await authHandler(request("/api/auth/login", "POST", {
+      username: "lead",
+      password: "HangarFlow2026!",
+    }));
+    expect(login.status).toBe(200);
+    setCookie = login.headers.get("Set-Cookie") ?? "";
+    sessionCookie = setCookie.split(";", 1)[0];
+    expect(sessionCookie).toMatch(/^hf_session=[^;\s]+$/);
   });
 
   afterEach(() => {
@@ -105,7 +127,7 @@ describe("security controls through the API", () => {
   it("allows 15 advice requests per client, then returns 429 and audits the rejection", async () => {
     await loadDemo();
     vi.spyOn(Date, "now").mockReturnValue(AI_RATE_LIMIT_WINDOW_MS * 10);
-    const advise = (ip: string) => aiAdviseHandler(request("/api/ai/advise", "POST", demoCard, ip));
+    const advise = (ip: string) => aiAdviseHandler(authenticatedRequest("/api/ai/advise", "POST", demoCard, ip));
     const clientIp = "192.0.2.15";
 
     expect(AI_RATE_LIMIT_MAX_REQUESTS).toBe(15);
@@ -141,7 +163,7 @@ describe("security controls through the API", () => {
     ];
 
     for (const [index, question] of questions.entries()) {
-      const response = await aiAdviseHandler(request("/api/ai/advise", "POST", { ...demoCard, question }));
+      const response = await aiAdviseHandler(authenticatedRequest("/api/ai/advise", "POST", { ...demoCard, question }));
       expect(response.status).toBe(400);
       const body = await response.json();
       expect(body).toMatchObject({ injectionBlocked: true, matchedPattern: expect.any(String) });
@@ -165,15 +187,17 @@ describe("security controls through the API", () => {
       "check_id,check_name,start_date,card_id,task_code,title,phase,work_area,planned_start,planned_end,is_critical_path",
       "CHK-PII,PII test,2025-08-04,CARD-001,INS-01,Inspect gear,Inspection,Gear,2025-08-04T06:00:00+02:00,2025-08-04T14:00:00+02:00,0",
     ].join("\n");
-    const imported = await checksHandler(request("/api/checks/import", "POST", { cardsCsv }));
+    const imported = await checksHandler(authenticatedRequest("/api/checks/import", "POST", { cardsCsv }));
     expect(imported.status, await imported.text()).toBe(201);
 
     const card = { checkId: "CHK-PII", cardId: "CARD-001" };
-    const control = await aiAdviseHandler(request("/api/ai/advise", "POST", card));
+    const control = await aiAdviseHandler(authenticatedRequest("/api/ai/advise", "POST", card));
     expect(control.status).toBe(200);
     expect(await control.json()).toMatchObject({ piiRedacted: false });
 
-    const advice = await aiAdviseHandler(request("/api/ai/advise", "POST", { ...card, question: piiQuestion }));
+    const advice = await aiAdviseHandler(
+      authenticatedRequest("/api/ai/advise", "POST", { ...card, question: piiQuestion }),
+    );
     expect(advice.status).toBe(200);
     expect(await advice.json()).toMatchObject({ ...card, mode: "local-fallback", piiRedacted: true });
 
@@ -188,8 +212,8 @@ describe("security controls through the API", () => {
   const unsafeCheckPath = "/api/checks/" + encodeURIComponent(unsafeId);
   const move = { cardId: demoCard.cardId, newShift: 10, reason: "Validate the card identifier" };
   const invalidPathRequests = [
-    { route: "GET check detail", call: () => checksHandler(request(unsafeCheckPath)) },
-    { route: "POST check move", call: () => mutationsHandler(request(unsafeCheckPath + "/move", "POST", move)) },
+    { route: "GET check detail", call: () => checksHandler(authenticatedRequest(unsafeCheckPath)) },
+    { route: "POST check move", call: () => mutationsHandler(authenticatedRequest(unsafeCheckPath + "/move", "POST", move)) },
   ];
 
   it("rejects unsafe IDs without altering checks, cards, or mutations", async () => {
@@ -199,15 +223,15 @@ describe("security controls through the API", () => {
     expect(before.taskCards.length).toBeGreaterThan(0);
     const invalidBodies = [
       {
-        response: await aiAdviseHandler(request("/api/ai/advise", "POST", { ...demoCard, checkId: unsafeId })),
+        response: await aiAdviseHandler(authenticatedRequest("/api/ai/advise", "POST", { ...demoCard, checkId: unsafeId })),
         field: "checkId",
       },
       {
-        response: await aiAdviseHandler(request("/api/ai/advise", "POST", { ...demoCard, cardId: unsafeId })),
+        response: await aiAdviseHandler(authenticatedRequest("/api/ai/advise", "POST", { ...demoCard, cardId: unsafeId })),
         field: "cardId",
       },
       {
-        response: await mutationsHandler(request(movePath, "POST", { ...move, cardId: unsafeId })),
+        response: await mutationsHandler(authenticatedRequest(movePath, "POST", { ...move, cardId: unsafeId })),
         field: "cardId",
       },
     ];
@@ -224,8 +248,51 @@ describe("security controls through the API", () => {
     expect(await planningRows()).toEqual(before);
   });
 
-  // assertSafeId throws a plain Error, so the shared error handler currently responds with 500.
-  it.fails.each(invalidPathRequests)("$route returns 400 for an unsafe check ID in the path", async ({ call }) => {
+  it.each(invalidPathRequests)("$route returns 400 for an unsafe check ID in the path", async ({ call }) => {
     expect((await call()).status).toBe(400);
+  });
+
+  describe("Risk 4: authentication, session security, and brute-force protection", () => {
+    it("requires a session for AI advice and demo import", async () => {
+      const advice = await aiAdviseHandler(request("/api/ai/advise", "POST", demoCard));
+      expect(advice.status).toBe(401);
+      const demo = await checksHandler(request("/api/checks/demo", "POST"));
+      expect(demo.status).toBe(401);
+    });
+
+    it("sets HttpOnly and SameSite=Lax on login", () => {
+      const attributes = setCookie.split(/;\s*/).slice(1);
+      expect(attributes).toEqual(expect.arrayContaining(["HttpOnly", "SameSite=Lax"]));
+    });
+
+    it("returns 429 with Retry-After after ten failed login attempts from one client", async () => {
+      vi.spyOn(Date, "now").mockReturnValue(AUTH_RATE_LIMIT_WINDOW_MS * 10);
+      const loginWithWrongPassword = () => authHandler(request("/api/auth/login", "POST", {
+        username: "lead",
+        password: "incorrect-password",
+      }, "192.0.2.20"));
+
+      expect(AUTH_RATE_LIMIT_MAX_ATTEMPTS).toBe(10);
+      for (let attempt = 1; attempt <= AUTH_RATE_LIMIT_MAX_ATTEMPTS; attempt++) {
+        expect((await loginWithWrongPassword()).status, `Login attempt ${attempt}`).toBe(401);
+      }
+
+      const rejected = await loginWithWrongPassword();
+      expect(rejected.status).toBe(429);
+      const retryAfter = AUTH_RATE_LIMIT_WINDOW_MS / 1000;
+      expect(rejected.headers.get("Retry-After")).toBe(String(retryAfter));
+      expect(await rejected.json()).toMatchObject({ retryAfterSec: retryAfter });
+    });
+
+    it("revokes the server session on logout", async () => {
+      expect((await checksHandler(authenticatedRequest("/api/checks"))).status).toBe(200);
+
+      const logout = await authHandler(authenticatedRequest("/api/auth/logout", "POST"));
+      expect(logout.status).toBe(200);
+      expect(await logout.json()).toEqual({ authenticated: false, user: null });
+      expect(logout.headers.get("Set-Cookie")).toMatch(/(?:^|;\s*)Max-Age=0(?:;|$)/);
+
+      expect((await checksHandler(authenticatedRequest("/api/checks"))).status).toBe(401);
+    });
   });
 });

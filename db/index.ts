@@ -33,7 +33,7 @@ async function openConnection(databaseUrl: string | undefined): Promise<Connecti
         let discard = false;
         try {
           await client.query("BEGIN");
-          // Serialize initial DDL across processes pointing at the same database.
+          // Serialize schema DDL across processes pointing at the same database.
           await client.query("SELECT pg_advisory_xact_lock($1, $2)", [104, 1]);
           await client.query(ddl);
           await client.query("COMMIT");
@@ -93,22 +93,26 @@ export async function getDb(): Promise<Database> {
   return (await getConnection()).db;
 }
 
-async function readInitialMigration(): Promise<string> {
+async function readMigration(filename: string): Promise<string> {
   if (import.meta.url) {
     try {
-      return await readFile(new URL("./migrations/0001_initial.sql", import.meta.url), "utf8");
+      return await readFile(new URL(`./migrations/${filename}`, import.meta.url), "utf8");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
   // The Netlify bundle includes migrations under its working directory.
-  return readFile("db/migrations/0001_initial.sql", "utf8");
+  return readFile(`db/migrations/${filename}`, "utf8");
 }
 
 export async function ensureSchema(): Promise<Database> {
   if (closing) await closing;
   schemaReady ??= getConnection().then(async ({ db, applySchema }) => {
-    await applySchema(await readInitialMigration());
+    const migrations = await Promise.all([
+      readMigration("0001_initial.sql"),
+      readMigration("0003_auth_tables.sql"),
+    ]);
+    await applySchema(migrations.join("\n"));
     return db;
   }).catch((error: unknown) => {
     schemaReady = undefined;

@@ -13,6 +13,7 @@ import {
   saveModelVersion,
 } from "../../db/repository.ts";
 import type { JsonValue } from "../../db/schema.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { scoreCheckWithArtifact, trainModelFromChecks, type TrainingCheckInput } from "../../shared/ml.ts";
 import { assertSafeId, PublishModelSchema } from "../../shared/security.ts";
 import type { ModelArtifact, ModelVersionSummary, TrainReport } from "../../shared/types.ts";
@@ -34,6 +35,7 @@ function toModelSummary(row: Awaited<ReturnType<typeof listModelVersions>>[numbe
 
 export default async function handler(req: Request): Promise<Response> {
   try {
+    await requireAuth(req);
     const url = new URL(req.url);
     const pathname = url.pathname.replace(/\/+$/, "");
 
@@ -45,6 +47,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/model/train") {
+      await requireAuth(req, ["lead", "admin"]);
       const checks = await listChecks();
       const inputs: TrainingCheckInput[] = await Promise.all(
         checks.map(async (check) => {
@@ -81,6 +84,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/model/publish") {
+      await requireAuth(req, ["lead", "admin"]);
       const body = PublishModelSchema.parse(await parseJsonBody(req));
       const published = await publishModelVersion(body.version);
       if (!published) {

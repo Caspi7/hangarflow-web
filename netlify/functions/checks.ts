@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { isCheckFrozen, listChecks, upsertImportedCheck } from "../../db/repository.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { parseAndValidateCsv } from "../../shared/importer.ts";
 import { assertSafeId, ImportCsvSchema } from "../../shared/security.ts";
 import type { CheckSummary } from "../../shared/types.ts";
@@ -63,6 +64,7 @@ async function importParsedDataset(
 
 export default async function handler(req: Request): Promise<Response> {
   try {
+    await requireAuth(req);
     const url = new URL(req.url);
     const pathname = url.pathname.replace(/\/+$/, "");
 

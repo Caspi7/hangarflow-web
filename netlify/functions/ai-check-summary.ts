@@ -8,6 +8,7 @@ import {
   loadReviews,
   loadTaskCards,
 } from "../../db/repository.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { buildBoardCards } from "../../shared/review.ts";
 import {
   AI_RATE_LIMIT_MAX_REQUESTS,
@@ -31,6 +32,7 @@ export default async function handler(req: Request): Promise<Response> {
   const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
   try {
+    await requireAuth(req);
     const body = AiCheckSummarySchema.parse(await parseJsonBody(req));
     const clientHash = extractClientIdentifier(req);
 

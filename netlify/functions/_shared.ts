@@ -8,11 +8,13 @@ import {
   loadReviews,
   loadTaskCards,
 } from "../../db/repository.ts";
+import { AuthError } from "../../shared/auth.ts";
 import { buildBoardCards } from "../../shared/review.ts";
+import { SafeIdError } from "../../shared/security.ts";
 import type { CheckDetailPayload, CheckSummary } from "../../shared/types.ts";
 
 export const APP_NAME = "HangarFlow Web";
-export const APP_VERSION = "2.0.0";
+export const APP_VERSION = "2.1.0";
 
 export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -49,6 +51,12 @@ export class HttpError extends Error {
 }
 
 export function handleApiError(error: unknown): Response {
+  if (error instanceof AuthError) {
+    return jsonResponse({ error: error.message }, error.status);
+  }
+  if (error instanceof SafeIdError) {
+    return jsonResponse({ error: error.message }, 400);
+  }
   if (error instanceof HttpError) {
     return jsonResponse(
       { error: error.message, ...(error.details ? { details: error.details } : {}) },

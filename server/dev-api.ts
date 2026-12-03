@@ -3,6 +3,7 @@ import type { Connect } from "vite";
 import aiAdviseHandler from "../netlify/functions/ai-advise.ts";
 import aiCheckSummaryHandler from "../netlify/functions/ai-check-summary.ts";
 import auditHandler from "../netlify/functions/audit.ts";
+import authHandler from "../netlify/functions/auth.ts";
 import checksHandler from "../netlify/functions/checks.ts";
 import healthHandler from "../netlify/functions/health.ts";
 import modelHandler from "../netlify/functions/model.ts";
@@ -13,6 +14,7 @@ type ApiHandler = (req: Request) => Promise<Response>;
 function resolveHandler(pathname: string): ApiHandler | null {
   const clean = pathname.replace(/\/+$/, "");
   if (clean === "/api/health") return healthHandler;
+  if (clean.startsWith("/api/auth/")) return authHandler;
   if (clean === "/api/audit") return auditHandler;
   if (clean === "/api/ai/advise") return aiAdviseHandler;
   if (clean === "/api/ai/check-summary") return aiCheckSummaryHandler;

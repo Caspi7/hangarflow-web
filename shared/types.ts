@@ -257,7 +257,22 @@ export interface AiAuditLog {
   createdAt: string;
 }
 
+export type UserRole = "lead" | "planner" | "admin";
+
+export interface AuthUser {
+  id: number;
+  username: string;
+  displayName: string;
+  role: UserRole;
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean;
+  user: AuthUser | null;
+}
+
 export interface SecurityPosture {
+  authEnabled: boolean;
   apiKeyServerOnly: boolean;
   rateLimitEnabled: boolean;
   rateLimitWindowMinutes: number;

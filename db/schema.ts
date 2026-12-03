@@ -183,3 +183,27 @@ export const rateLimits = pgTable("rate_limits", {
 }, (table) => [
   primaryKey({ name: "rate_limits_pkey", columns: [table.clientHash, table.windowStart] }),
 ]);
+
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  username: text("username").notNull().unique("users_username_key"),
+  displayName: text("display_name").notNull(),
+  role: text("role").notNull().default("planner"),
+  passwordHash: text("password_hash").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: integer("user_id").notNull(),
+  expiresAt: text("expires_at").notNull(),
+  createdAt: text("created_at").notNull(),
+}, (table) => [
+  foreignKey({
+    name: "sessions_user_id_fkey",
+    columns: [table.userId],
+    foreignColumns: [users.id],
+  }).onDelete("cascade"),
+  index("idx_sessions_user_id").on(table.userId),
+  index("idx_sessions_expires_at").on(table.expiresAt),
+]);

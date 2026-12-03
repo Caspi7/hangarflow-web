@@ -9,6 +9,7 @@ export const AI_RATE_LIMIT_MAX_REQUESTS = 15;
 export const SAFE_ID_REGEX = /^[A-Za-z0-9._:-]{1,80}$/;
 
 export const SECURITY_POSTURE: SecurityPosture = {
+  authEnabled: true,
   apiKeyServerOnly: true,
   rateLimitEnabled: true,
   rateLimitWindowMinutes: 10,
@@ -127,9 +128,13 @@ export function extractClientIdentifier(req: Request): string {
   return hashClientIdentifier(forwarded || "local-client");
 }
 
+export class SafeIdError extends Error {
+  status = 400;
+}
+
 export function assertSafeId(value: string, fieldName = "id"): string {
   if (!SAFE_ID_REGEX.test(value)) {
-    throw new Error(`Ongeldige ${fieldName}: alleen letters, cijfers en . _ : - toegestaan.`);
+    throw new SafeIdError(`Ongeldige ${fieldName}: alleen letters, cijfers en . _ : - toegestaan.`);
   }
   return value;
 }

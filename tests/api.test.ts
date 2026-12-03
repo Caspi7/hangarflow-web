@@ -1,9 +1,10 @@
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { closeDb } from "../db/index.ts";
-import { resetDatabaseForTests } from "../db/repository.ts";
+import { countUsers, findUserByUsername, resetDatabaseForTests } from "../db/repository.ts";
 import aiAdviseHandler from "../netlify/functions/ai-advise.ts";
 import aiCheckSummaryHandler from "../netlify/functions/ai-check-summary.ts";
 import auditHandler from "../netlify/functions/audit.ts";
+import authHandler from "../netlify/functions/auth.ts";
 import checksHandler from "../netlify/functions/checks.ts";
 import healthHandler from "../netlify/functions/health.ts";
 import modelHandler from "../netlify/functions/model.ts";
@@ -13,6 +14,7 @@ import type {
   AiAdviceResponse,
   AiAuditLog,
   AiCheckSummaryResponse,
+  AuthStatusResponse,
   CheckDetailPayload,
   CheckSummary,
   HealthStatus,
@@ -31,11 +33,15 @@ async function call<T>(
   method: "GET" | "POST",
   path: string,
   expectedStatus: number,
+  cookie?: string,
   body?: Record<string, unknown>,
 ): Promise<T> {
+  const headers = new Headers();
+  if (cookie) headers.set("Cookie", cookie);
+  if (body) headers.set("Content-Type", "application/json");
   const response = await handler(new Request(`http://localhost${path}`, {
     method,
-    headers: body && { "content-type": "application/json" },
+    headers,
     body: body && JSON.stringify(body),
   }));
   const payload = await response.json();
@@ -43,9 +49,25 @@ async function call<T>(
   return payload as T;
 }
 
+async function login(username: "lead" | "planner"): Promise<string> {
+  const response = await authHandler(new Request("http://localhost/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password: "HangarFlow2026!" }),
+  }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ authenticated: true, user: { username, role: username } });
+  const [cookie, ...attributes] = (response.headers.get("Set-Cookie") ?? "").split(/;\s*/);
+  expect(cookie).toMatch(/^hf_session=[^;\s]+$/);
+  expect(attributes).toEqual(expect.arrayContaining(["HttpOnly", "SameSite=Lax"]));
+  return cookie;
+}
+
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", undefined);
   vi.stubEnv("GEMINI_API_KEY", undefined);
+  vi.stubEnv("DEMO_LEAD_PASSWORD", undefined);
+  vi.stubEnv("DEMO_PLANNER_PASSWORD", undefined);
   await resetDatabaseForTests();
 });
 
@@ -63,23 +85,31 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   const cardId = "CARD-013";
   const predecessorId = "CARD-001";
 
-  const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200);
+  await call(checksHandler, "GET", "/api/checks", 401);
+  expect(await countUsers()).toBe(0);
+  const authStatus = await call<AuthStatusResponse>(authHandler, "GET", "/api/auth/me", 200);
+  expect(authStatus).toEqual({ authenticated: false, user: null });
+  expect(await findUserByUsername("lead")).toMatchObject({ role: "lead" });
+  expect(await findUserByUsername("planner")).toMatchObject({ role: "planner" });
+  const cookie = await login("lead");
+
+  const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.0.0",
+    version: "2.1.0",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
   });
 
   const { imported } = await call<{ imported: CheckSummary[] }>(
-    checksHandler, "POST", "/api/checks/demo", 201,
+    checksHandler, "POST", "/api/checks/demo", 201, cookie,
   );
   expect(imported).toHaveLength(7);
   expect(imported).toContainEqual(expect.objectContaining({ checkId, source: "demo", isFrozen: false }));
-  const { checks } = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200);
+  const { checks } = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200, cookie);
   expect(checks).toEqual(imported);
 
-  const before = await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200);
+  const before = await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200, cookie);
   expect(before.dependencies).toContainEqual(expect.objectContaining({
     predecessorCardId: predecessorId,
     successorCardId: cardId,
@@ -89,18 +119,18 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   const predecessorEndShift = predecessor.currentShift + predecessor.durationShifts;
   const reason = "Adjust landing gear inspection";
   const blocked = await call<{ validation: MoveValidationResult }>(
-    mutationsHandler, "POST", `${checkPath}/move`, 400,
+    mutationsHandler, "POST", `${checkPath}/move`, 400, cookie,
     { cardId, newShift: predecessorEndShift - 1, reason },
   );
   expect(blocked.validation).toMatchObject({
     blocked: true,
     blockMessage: expect.stringMatching(/Voorganger-schending.*CARD-001/),
   });
-  expect(await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200)).toEqual(before);
+  expect(await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200, cookie)).toEqual(before);
 
   const laterShift = Math.max(originalCard.currentShift + 1, predecessorEndShift);
   const moved = await call<{ mutation: MutationRecord; check: CheckDetailPayload }>(
-    mutationsHandler, "POST", `${checkPath}/move`, 201, { cardId, newShift: laterShift, reason },
+    mutationsHandler, "POST", `${checkPath}/move`, 201, cookie, { cardId, newShift: laterShift, reason },
   );
   expect(moved.mutation).toMatchObject({
     checkId, cardId, oldShift: originalCard.currentShift, newShift: laterShift, status: "applied",
@@ -109,19 +139,19 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   expect(moved.check.mutations).toEqual([moved.mutation]);
 
   const undone = await call<{ undone: boolean; check: CheckDetailPayload }>(
-    mutationsHandler, "POST", `${checkPath}/undo`, 200, { mutationId: moved.mutation.id },
+    mutationsHandler, "POST", `${checkPath}/undo`, 200, cookie, { mutationId: moved.mutation.id },
   );
   expect(undone).toEqual({ undone: true, check: before });
 
   const frozen = await call<{ frozen: boolean; check: CheckDetailPayload }>(
-    mutationsHandler, "POST", `${checkPath}/freeze`, 200,
+    mutationsHandler, "POST", `${checkPath}/freeze`, 200, cookie,
   );
   expect(frozen).toMatchObject({ frozen: true, check: { check: { checkId }, isFrozen: true } });
-  const persisted = await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200);
+  const persisted = await call<CheckDetailPayload>(checksHandler, "GET", checkPath, 200, cookie);
   expect(persisted.isFrozen).toBe(true);
 
   const { model, report } = await call<{ model: ModelVersionSummary; report: TrainReport }>(
-    modelHandler, "POST", "/api/model/train", 201,
+    modelHandler, "POST", "/api/model/train", 201, cookie,
   );
   expect(model.version).toBeTruthy();
   expect(model.trainRows).toBeGreaterThan(0);
@@ -140,11 +170,11 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   expect(report.checkRows.length).toBeGreaterThan(0);
 
   const published = await call<{ published: string }>(
-    modelHandler, "POST", "/api/model/publish", 200, { version: model.version },
+    modelHandler, "POST", "/api/model/publish", 200, cookie, { version: model.version },
   );
   expect(published.published).toBe(model.version);
   const scored = await call<{ modelVersion: string; scores: ScoredCard[] }>(
-    modelHandler, "GET", `${checkPath}/score`, 200,
+    modelHandler, "GET", `${checkPath}/score`, 200, cookie,
   );
   expect(scored.modelVersion).toBe(model.version);
   expect(scored.scores.map((card) => card.cardId).sort()).toEqual(before.cards.map((card) => card.cardId).sort());
@@ -152,19 +182,34 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   expect(ranks.every((score) => score >= 0 && score <= 1)).toBe(true);
   expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
 
-  const advice = await call<AiAdviceResponse>(aiAdviseHandler, "POST", "/api/ai/advise", 200, { checkId, cardId });
+  const advice = await call<AiAdviceResponse>(
+    aiAdviseHandler, "POST", "/api/ai/advise", 200, cookie, { checkId, cardId },
+  );
   expect(advice).toMatchObject({ mode: "local-fallback", checkId, cardId, samenvatting: expect.any(String) });
   const summary = await call<AiCheckSummaryResponse>(
-    aiCheckSummaryHandler, "POST", "/api/ai/check-summary", 200, { checkId },
+    aiCheckSummaryHandler, "POST", "/api/ai/check-summary", 200, cookie, { checkId },
   );
   expect(summary).toMatchObject({ mode: "local-fallback", checkId, briefing: expect.any(String) });
   expect(summary.knelpunten.length).toBeGreaterThan(0);
 
-  const audit = await call<{ logs: AiAuditLog[]; posture: SecurityPosture }>(auditHandler, "GET", "/api/audit", 200);
+  const audit = await call<{ logs: AiAuditLog[]; posture: SecurityPosture }>(
+    auditHandler, "GET", "/api/audit", 200, cookie,
+  );
   expect(audit.posture).toEqual(SECURITY_POSTURE);
+  expect(audit.posture.authEnabled).toBe(true);
   expect(audit.logs).toHaveLength(2);
   expect(audit.logs).toEqual(expect.arrayContaining([
     expect.objectContaining({ checkId, cardId, actionType: "advise", status: "fallback_ok" }),
     expect.objectContaining({ checkId, cardId: null, actionType: "check_summary", status: "fallback_ok" }),
   ]));
+});
+
+it("allows a planner to list checks but forbids training and freezing", async () => {
+  const cookie = await login("planner");
+  await call(checksHandler, "POST", "/api/checks/demo", 201, cookie);
+
+  await call(modelHandler, "POST", "/api/model/train", 403, cookie);
+  await call(mutationsHandler, "POST", "/api/checks/CHK-2025-06/freeze", 403, cookie);
+  const { checks } = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200, cookie);
+  expect(checks).toContainEqual(expect.objectContaining({ checkId: "CHK-2025-06", isFrozen: false }));
 });

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, lte, max, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { ensureSchema, getDbMode } from "./index.ts";
 import {
@@ -11,8 +11,10 @@ import {
   rateLimits,
   rawImports,
   reviews,
+  sessions,
   settings,
   taskCards,
+  users,
 } from "./schema.ts";
 
 type Database = Awaited<ReturnType<typeof ensureSchema>>;
@@ -352,6 +354,79 @@ export async function checkAndIncrementRateLimit(
   };
 }
 
+export async function findUserByUsername(username: string) {
+  const db = await ensureSchema();
+  const [user] = await db.select().from(users).where(eq(users.username, username));
+  return user ?? null;
+}
+
+export async function createUser(input: {
+  username: string;
+  displayName: string;
+  role: string;
+  passwordHash: string;
+}) {
+  const db = await ensureSchema();
+  const [user] = await db.insert(users).values({
+    ...input,
+    createdAt: new Date().toISOString(),
+  }).returning();
+  return user;
+}
+
+export async function countUsers(): Promise<number> {
+  const db = await ensureSchema();
+  return db.$count(users);
+}
+
+export async function createSession(input: { tokenHash: string; userId: number; expiresAt: string }) {
+  const db = await ensureSchema();
+  const [session] = await db.insert(sessions).values({
+    ...input,
+    createdAt: new Date().toISOString(),
+  }).returning();
+  return session;
+}
+
+export async function findSessionWithUser(
+  tokenHash: string, nowIso = new Date().toISOString(),
+): Promise<{
+  tokenHash: string;
+  expiresAt: string;
+  user: { id: number; username: string; displayName: string; role: string };
+} | null> {
+  const db = await ensureSchema();
+  const [session] = await db.select({
+    tokenHash: sessions.tokenHash,
+    expiresAt: sessions.expiresAt,
+    user: {
+      id: users.id,
+      username: users.username,
+      displayName: users.displayName,
+      role: users.role,
+    },
+  }).from(sessions).innerJoin(users, eq(sessions.userId, users.id)).where(and(
+    eq(sessions.tokenHash, tokenHash),
+    gt(sql`${sessions.expiresAt}::timestamptz`, sql`${nowIso}::timestamptz`),
+  ));
+  return session ?? null;
+}
+
+export async function deleteSession(tokenHash: string): Promise<boolean> {
+  const db = await ensureSchema();
+  const deleted = await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash))
+    .returning({ tokenHash: sessions.tokenHash });
+  return deleted.length > 0;
+}
+
+export async function deleteExpiredSessions(nowIso = new Date().toISOString()): Promise<number> {
+  const db = await ensureSchema();
+  const deleted = await db.delete(sessions)
+    .where(lte(sql`${sessions.expiresAt}::timestamptz`, sql`${nowIso}::timestamptz`))
+    .returning({ tokenHash: sessions.tokenHash });
+  return deleted.length;
+}
+
 export async function resetDatabaseForTests(): Promise<void> {
   if (getDbMode() !== "pglite" ||
       (process.env.NODE_ENV !== "test" && process.env.VITEST === undefined)) {
@@ -360,7 +435,8 @@ export async function resetDatabaseForTests(): Promise<void> {
   const db = await ensureSchema();
   await db.execute(sql`
     truncate ${checks}, ${rawImports}, ${planVersions}, ${taskCards}, ${dependencies},
-      ${reviews}, ${mutations}, ${modelVersions}, ${settings}, ${aiAuditLogs}, ${rateLimits}
+      ${reviews}, ${mutations}, ${modelVersions}, ${settings}, ${aiAuditLogs}, ${rateLimits},
+      ${sessions}, ${users}
     restart identity
   `);
 }

@@ -9,6 +9,7 @@ import {
   loadReviews,
   loadTaskCards,
 } from "../../db/repository.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { scoreCheckWithArtifact } from "../../shared/ml.ts";
 import { computeEffectiveStates } from "../../shared/review.ts";
 import {
@@ -33,6 +34,7 @@ export default async function handler(req: Request): Promise<Response> {
   const modelName = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
   try {
+    await requireAuth(req);
     const body = AiAdviseSchema.parse(await parseJsonBody(req));
     const clientHash = extractClientIdentifier(req);
 

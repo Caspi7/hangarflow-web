@@ -10,6 +10,7 @@ import {
   loadReviews,
   loadTaskCards,
 } from "../../db/repository.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { computeEffectiveStates, validateCardMove } from "../../shared/review.ts";
 import { assertSafeId, MoveCardSchema, UndoMutationSchema } from "../../shared/security.ts";
 import {
@@ -26,6 +27,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   try {
+    await requireAuth(req);
     const url = new URL(req.url);
     const match = url.pathname.match(/^\/api\/checks\/([^/]+)\/(move|undo|freeze)\/?$/);
     if (!match) {
@@ -40,6 +42,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (action === "freeze") {
+      await requireAuth(req, ["lead", "admin"]);
       const frozen = await finalizeCheckReview(checkId, check.activeVersion);
       const detail = await buildCheckDetailPayload(checkId, true);
       return jsonResponse({ frozen, check: detail }, 200);

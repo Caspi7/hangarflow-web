@@ -1,5 +1,6 @@
 import type { Config } from "@netlify/functions";
 import { listRecentAiAuditLogs } from "../../db/repository.ts";
+import { requireAuth } from "../../shared/auth.ts";
 import { SECURITY_POSTURE } from "../../shared/security.ts";
 import { handleApiError, jsonResponse } from "./_shared.ts";
 
@@ -9,6 +10,7 @@ export default async function handler(req: Request): Promise<Response> {
   }
 
   try {
+    await requireAuth(req);
     const url = new URL(req.url);
     const limitParam = Number(url.searchParams.get("limit") ?? "50");
     const limit = Number.isFinite(limitParam)

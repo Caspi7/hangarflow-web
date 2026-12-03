@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import type { HealthStatus, ThemeMode } from "../../shared/types.ts";
+import type { AuthUser, HealthStatus, ThemeMode } from "../../shared/types.ts";
 import { AppLogo, FluentIcon } from "./FluentIcon.tsx";
 import { SemanticPill, type PillTone } from "./SemanticPill.tsx";
 
@@ -73,26 +73,28 @@ const GUIDE_SECTIONS: {
 }[] = [
   {
     id: "starten",
-    label: "Starten",
-    subtitle: "Aan de slag met HangarFlow Web v2.0.0",
+    label: "Starten & Login",
+    subtitle: "Aan de slag met HangarFlow Web v2.1.0",
     cards: [
       {
-        title: "1. Demodata of eigen CSV laden",
+        title: "1. Inloggen & RBAC-rollen (lead / planner)",
+        badge: { label: "PostgreSQL Sessie", tone: "teal" },
+        body: "HangarFlow Web v2.1.0 gebruikt PostgreSQL-sessiebeveiliging met een HttpOnly sessiecookie. Gebruikers met rol 'lead' hebben volledige bewerkings-, CSV-import-, bevriezings- en ML-trainrechten; 'planner' werkt in lees- en AI-adviesmodus (beheeracties geven HTTP 403).",
+        example:
+          "Gebruik op het inlogscherm de snelvulknoppen 'Vul Lead in (lead)' en 'Vul Planner in (planner)' om beide rollen direct te testen.",
+      },
+      {
+        title: "2. Demodata of eigen CSV laden",
         badge: { label: "100% Fictieve Data", tone: "imported" },
         body: "Klik op 'Laad Demo' in de bovenbalk om direct een complete fictieve C-check dataset (seed=42) in PostgreSQL of lokaal PGlite te laden. In het tabblad 'Checks' kunt u ook eigen cards-, dependencies- en reviews-CSV's valideren en importeren.",
         example:
           "Tip: gebruik 'Voorbeeld & Valideer' eerst als dry-run om kolom- of rijfouten direct in de foutentabel te zien.",
       },
       {
-        title: "2. Thema & Weergave kiezen",
+        title: "3. Thema, Annuleren & Sneltoetsen",
         badge: { label: "4 Thema's", tone: "drive" },
-        body: "Met de knop 'Thema' rechtsboven wisselt u met één klik tussen Systeem, Licht, Donker en Donkerblauw. De keuze wordt lokaal opgeslagen in hangarflow_theme_mode.",
+        body: "Met de knop 'Thema' rechtsboven wisselt u met één klik tussen Systeem, Licht, Donker en Donkerblauw. Tijdens netwerkacties wordt de rode 'Annuleren'-knop actief (AbortController).",
         example: "Sneltoets: druk op F1 om deze hulpgids te openen of op Esc om elk venster te sluiten.",
-      },
-      {
-        title: "3. Annuleren bij lange acties",
-        badge: { label: "AbortController", tone: "danger" },
-        body: "Tijdens netwerkverzoeken (demo laden, ML-training of ChatGPT-advies) wordt 'Annuleren' actief en toont de statusbalk voortgang en geschatte resterende tijd.",
       },
     ],
   },
@@ -104,7 +106,7 @@ const GUIDE_SECTIONS: {
       {
         title: "Oorspronkelijk vs. Na leadreview",
         badge: { label: "Snapshot", tone: "teal" },
-        body: "Schakel in 'Planning & Leadreview' tussen de oorspronkelijke planning en het plan na leadreviewmutaties. Bekijk het resultaat als Bordweergave (Werkgebied × Shift) of als sorteerbare 29px Lijstweergave.",
+        body: "Schakel in 'Planning' tussen de oorspronkelijke planning en het plan na leadreviewmutaties. Bekijk het resultaat als Bordweergave (Werkgebied × Shift) of als sorteerbare 29px Lijstweergave.",
         example:
           "Kritiek-pad-kaarten krijgen een rode linkeraccentlijn; verplaatste kaarten een gele markering.",
       },
@@ -118,7 +120,7 @@ const GUIDE_SECTIONS: {
       {
         title: "Server-side ML-training & Reviewpunten",
         badge: { label: "Niet gekalibreerd", tone: "imported" },
-        body: "In 'Model & Evaluatie' traint de server een logistische regressie op historische reviews met eerlijke chronologische Train/Validatie/Test-splits en vergelijkt Top-20 Hits & Recall@20 tegen de historische baseline.",
+        body: "In 'Model' traint de server een logistische regressie op historische reviews met eerlijke chronologische Train/Validatie/Test-splits en vergelijkt Top-20 Hits & Recall@20 tegen de historische baseline.",
         example:
           "Publiceer een getraind modelversie om in 'Reviewpunten' direct de hoogst scorende kaarten te rangschikken.",
       },
@@ -126,20 +128,20 @@ const GUIDE_SECTIONS: {
   },
   {
     id: "gemini-security",
-    label: "Gemini & Security",
-    subtitle: "Google Gemini API-integratie & Beveiligingsarchitectuur",
+    label: "AI-Briefing & Debug",
+    subtitle: "Google Gemini, Security Self-Tests & Systeemdiagnostiek",
     cards: [
       {
-        title: "Gestructureerd kaartadvies & Check-briefing",
-        badge: { label: "Server-Only Key", tone: "teal" },
-        body: "Vraag per kaart gestructureerd Gemini-advies (samenvatting, risiconiveau, aanbevolen actie, aandachtspunten en beperkingen) of genereer een check-brede knelpuntenbriefing. Zonder GEMINI_API_KEY schakelt de backend transparant over op de lokale fallback.",
+        title: "Check-brede Gemini-briefing (tabblad AI-Briefing)",
+        badge: { label: "Human-in-the-Loop", tone: "teal" },
+        body: "Vraag per kaart gestructureerd Gemini-advies of genereer in 'AI-Briefing' een check-brede knelpuntenbriefing. Zonder GEMINI_API_KEY schakelt de backend transparant over op de lokale fallback.",
       },
       {
-        title: "Prompt Injection Guard & PII-redactie",
-        badge: { label: "OWASP LLM01", tone: "success" },
-        body: "Alle gebruikersvragen worden server-side gecontroleerd op prompt-injection patronen en ontdaan van PII (e-mailadressen, telefoonnummers, BSN/ID's) voordat een prompt naar Google Gemini gaat. Elke aanroep wordt gelogd in ai_audit_logs.",
+        title: "Live Security Self-Tests (tabblad Test & Debug)",
+        badge: { label: "OWASP LLM01 + RBAC", tone: "success" },
+        body: "Het tabblad 'Test & Debug' bundelt drie live zelftests: Prompt Injection (HTTP 400 blokkade), PII-maskering (e-mail/tel/BSN/PH-BVA → piiRedacted: true) en RBAC-rolcontrole (POST /api/model/train → lead 200/201 vs planner 403).",
         example:
-          "Probeer in 'AI & Security' de interactieve Security Self-Test om injection-blokkering en PII-maskering live te testen.",
+          "Bekijk daarnaast direct de live ai_audit_logs tabel, de Security Posture checklist en de /api/health systeemdiagnostiek.",
       },
       {
         title: "Rate Limiting & SQL-veiligheid",
@@ -156,12 +158,12 @@ const GUIDE_SECTIONS: {
       {
         title: "Pariteit met HangarFlow Desktop",
         badge: { label: "JSONB Schema", tone: "accent" },
-        body: "HangarFlow Web v2.0.0 deelt de Nederlandse domeinterminologie, het Fluent Desktop UI-ontwerpsysteem (4 thema's, 3-band shell, 29px tabellen) en het portable JSONB-modelartefact (vocab, weights, bias, numMeans/numStds, taskStats, groupStats) met de Rust/Slint desktopversie.",
+        body: "HangarFlow Web v2.1.0 deelt de Nederlandse domeinterminologie, het Fluent Desktop UI-ontwerpsysteem (4 thema's, 3-band shell, 29px tabellen) en het portable JSONB-modelartefact (vocab, weights, bias, numMeans/numStds, taskStats, groupStats) met de Rust/Slint desktopversie.",
       },
       {
         title: "Stack & Deployment",
-        badge: { label: "v2.0.0", tone: "neutral" },
-        body: "React 19 + TypeScript + Vite frontend, Netlify Functions + Node dev API middleware, Drizzle ORM met PostgreSQL (productie) of lokaal embedded PGlite (ontwikkeling zonder externe DB), en Google Gemini REST API.",
+        badge: { label: "v2.1.0", tone: "neutral" },
+        body: "React 19 + TypeScript + Vite frontend, Netlify Functions + Node dev API middleware, Drizzle ORM met PostgreSQL (productie) of lokaal embedded PGlite (ontwikkeling zonder externe DB), sessieauthenticatie + RBAC en Google Gemini REST API.",
       },
     ],
   },
@@ -176,7 +178,7 @@ export const HelpGuideModal: React.FC<HelpGuideModalProps> = ({ onClose }) => {
   const current = GUIDE_SECTIONS[sectionIdx] ?? GUIDE_SECTIONS[0];
 
   return (
-    <ModalFrame title="Hulpgids — HangarFlow Web v2.0.0" size="standard" onClose={onClose}>
+    <ModalFrame title="Hulpgids — HangarFlow Web v2.1.0" size="standard" onClose={onClose}>
       <div className="row-gap-6" role="tablist" aria-label="Hulpgids secties">
         {GUIDE_SECTIONS.map((sec, idx) => (
           <button
@@ -256,11 +258,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             <AppLogo size={56} />
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>
-                HangarFlow Web v2.0.0
+                HangarFlow Web v2.1.0
               </div>
               <div className="muted-text" style={{ marginTop: 2 }}>
                 C-check &amp; Leadreview werkbank — volledige web-port met PostgreSQL,
-                server-side ML-training en beveiligde Google Gemini API-integratie.
+                sessieauthenticatie &amp; RBAC, server-side ML-training en beveiligde Google Gemini API-integratie.
               </div>
               <div className="row-gap-6" style={{ marginTop: 6 }}>
                 <SemanticPill tone="imported">100% Fictieve Data</SemanticPill>
@@ -284,29 +286,29 @@ export const AboutModal: React.FC<AboutModalProps> = ({
 
           <div className="guide-card">
             <div className="guide-card-title">
-              <span>Versie 2.0.0 — Belangrijkste vernieuwingen</span>
+              <span>Versie 2.1.0 — Belangrijkste vernieuwingen</span>
               <SemanticPill tone="success">Huidig</SemanticPill>
             </div>
             <ul style={{ margin: "4px 0 0 18px", padding: 0, display: "grid", gap: 4 }}>
               <li>
+                Nieuw Fluent Inlog- &amp; Registratiescherm met PostgreSQL-sessiebeveiliging
+                (HttpOnly cookie), RBAC-rollen (<span className="mono">lead</span> vs.{" "}
+                <span className="mono">planner</span>) en 1-klik demo-inlogknoppen.
+              </li>
+              <li>
+                Gescheiden tabbladen: <strong>AI-Briefing</strong> (check-brede
+                Gemini-briefing &amp; human-in-the-loop overzicht) en{" "}
+                <strong>Test &amp; Debug</strong> (live Security Self-Tests, RBAC-test,{" "}
+                <span className="mono">ai_audit_logs</span>, Security Posture en{" "}
+                <span className="mono">/api/health</span> diagnostiek).
+              </li>
+              <li>
                 Volledige 3-band Fluent Desktop UI met 4 thema&apos;s (Systeem, Licht, Donker,
-                Donkerblauw) en opgeslagen voorkeur.
+                Donkerblauw) en compacte commandobar zonder horizontale clipping op 1280×800.
               </li>
               <li>
                 PostgreSQL + Drizzle ORM schema met automatische fallback naar lokaal embedded
-                PGlite voor offline/dev gebruik.
-              </li>
-              <li>
-                Interactieve Bordweergave (Werkgebied × Shift) en Lijstweergave met
-                voorganger/opvolger-blokkade en mutatiehistorie.
-              </li>
-              <li>
-                Server-side ML-training met chronologische Train/Validatie/Test-evaluatie en
-                JSONB-compatibiliteit met HangarFlow Desktop.
-              </li>
-              <li>
-                Beveiligde Google Gemini-integratie met PII-redactie, prompt-injection detectie,
-                rate-limiting en live auditlog + Security Self-Test.
+                PGlite, interactieve Bord-/Lijstweergave en server-side ML-training.
               </li>
             </ul>
           </div>
@@ -354,6 +356,7 @@ interface SettingsModalProps {
   onThemeChange: (mode: ThemeMode) => void;
   role: "Planner" | "Lead";
   onRoleChange: (role: "Planner" | "Lead") => void;
+  authUser?: AuthUser | null;
   health: HealthStatus | null;
   onClose: () => void;
 }
@@ -370,6 +373,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onThemeChange,
   role,
   onRoleChange,
+  authUser,
   health,
   onClose,
 }) => {
@@ -397,7 +401,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="guide-card">
-          <div className="guide-card-title">Werkrol</div>
+          <div className="guide-card-title">Standaard snapshotweergave</div>
           <div className="row-gap-6">
             {(["Planner", "Lead"] as const).map((r) => (
               <button
@@ -406,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className={`btn${role === r ? " btn-primary" : ""}`}
                 onClick={() => onRoleChange(r)}
               >
-                {r === "Lead" ? "Lead Engineer (Review)" : "Onderhoudsplanner"}
+                {r === "Lead" ? "Lead Engineer (Na review)" : "Onderhoudsplanner (Oorspronkelijk)"}
               </button>
             ))}
           </div>
@@ -418,7 +422,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="readonly-box">
           <div className="kv-grid">
             <span className="kv-label">Applicatie</span>
-            <span>{health ? `${health.appName} v${health.version}` : "HangarFlow Web v2.0.0"}</span>
+            <span>{health ? `${health.appName} v${health.version}` : "HangarFlow Web v2.1.0"}</span>
+            <span className="kv-label">Ingelogde gebruiker</span>
+            <span className="mono">
+              {authUser ? `${authUser.username} (${authUser.role})` : "Niet ingelogd"}
+            </span>
             <span className="kv-label">Database</span>
             <span>
               {health?.dbMode === "postgres"

@@ -1,3 +1,4 @@
+-- Apply after 0001_initial.sql and 0003_auth_tables.sql.
 BEGIN;
 
 DO $$
@@ -7,7 +8,8 @@ DECLARE
 BEGIN
     FOREACH table_name IN ARRAY ARRAY[
         'checks', 'raw_imports', 'plan_versions', 'task_cards', 'dependencies',
-        'reviews', 'mutations', 'model_versions', 'settings', 'ai_audit_logs', 'rate_limits'
+        'reviews', 'mutations', 'model_versions', 'settings', 'ai_audit_logs', 'rate_limits',
+        'users', 'sessions'
     ]
     LOOP
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', table_name);
@@ -22,7 +24,7 @@ BEGIN
 
     FOREACH sequence_name IN ARRAY ARRAY[
         'raw_imports_id_seq', 'dependencies_id_seq', 'reviews_id_seq',
-        'mutations_id_seq', 'ai_audit_logs_id_seq'
+        'mutations_id_seq', 'ai_audit_logs_id_seq', 'users_id_seq'
     ]
     LOOP
         EXECUTE format('REVOKE ALL ON SEQUENCE public.%I FROM PUBLIC, anon, authenticated', sequence_name);

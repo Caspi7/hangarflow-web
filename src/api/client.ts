@@ -2,6 +2,7 @@ import type {
   AiAdviceResponse,
   AiAuditLog,
   AiCheckSummaryResponse,
+  AuthStatusResponse,
   CheckDetailPayload,
   CheckSummary,
   CsvPreviewResult,
@@ -32,6 +33,7 @@ async function requestJson<T>(
 ): Promise<T> {
   const response = await fetch(url, {
     ...options,
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json",
       ...(options.headers ?? {}),
@@ -49,9 +51,12 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
+    const fallbackMsg =
+      response.status === 401
+        ? "Sessie verlopen of niet ingelogd."
+        : `Serverfout (${response.status})`;
     const message =
-      (parsed && typeof parsed.error === "string" && parsed.error) ||
-      `Serverfout (${response.status})`;
+      (parsed && typeof parsed.error === "string" && parsed.error) || fallbackMsg;
     const validation =
       parsed && typeof parsed.validation === "object" && parsed.validation !== null
         ? (parsed.validation as MoveValidationResult)
@@ -63,6 +68,45 @@ async function requestJson<T>(
 }
 
 export const api = {
+  getMe(signal?: AbortSignal): Promise<AuthStatusResponse> {
+    return requestJson<AuthStatusResponse>("/api/auth/me", { signal });
+  },
+
+  login(
+    body: { username: string; password: string },
+    signal?: AbortSignal,
+  ): Promise<AuthStatusResponse> {
+    return requestJson<AuthStatusResponse>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  register(
+    body: {
+      username: string;
+      displayName: string;
+      password: string;
+      role: "lead" | "planner";
+    },
+    signal?: AbortSignal,
+  ): Promise<AuthStatusResponse> {
+    return requestJson<AuthStatusResponse>("/api/auth/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+    });
+  },
+
+  logout(signal?: AbortSignal): Promise<{ authenticated: boolean }> {
+    return requestJson<{ authenticated: boolean }>("/api/auth/logout", {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+  },
+
   getHealth(signal?: AbortSignal): Promise<HealthStatus> {
     return requestJson<HealthStatus>("/api/health", { signal });
   },

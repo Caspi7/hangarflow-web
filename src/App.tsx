@@ -3,6 +3,7 @@ import type {
   AiAdviceResponse,
   AiAuditLog,
   AiCheckSummaryResponse,
+  AuthUser,
   CheckDetailPayload,
   CheckSummary,
   CsvPreviewResult,
@@ -13,17 +14,19 @@ import type {
   ThemeMode,
   TrainReport,
 } from "../shared/types.ts";
-import { api } from "./api/client.ts";
+import { api, ApiError } from "./api/client.ts";
 import { AppLogo, FluentIcon, type IconName, type IconTint } from "./components/FluentIcon.tsx";
+import { LoginView } from "./components/LoginView.tsx";
 import { AboutModal, HelpGuideModal, SettingsModal } from "./components/Modals.tsx";
 import { SemanticPill } from "./components/SemanticPill.tsx";
-import { AiSecurityView } from "./views/AiSecurityView.tsx";
+import { AiBriefingView } from "./views/AiBriefingView.tsx";
 import { ChecksView } from "./views/ChecksView.tsx";
+import { DebugView } from "./views/DebugView.tsx";
 import { ModelView } from "./views/ModelView.tsx";
 import { PlanningView } from "./views/PlanningView.tsx";
 import { ReviewPointsView } from "./views/ReviewPointsView.tsx";
 
-type TabId = "checks" | "planning" | "reviews" | "model" | "ai";
+type TabId = "checks" | "planning" | "reviews" | "model" | "ai" | "debug";
 
 const THEME_ORDER: ThemeMode[] = ["system", "light", "dark", "dark-blue"];
 const THEME_LABELS: Record<ThemeMode, string> = {
@@ -63,17 +66,24 @@ const DOMAIN_TABS: {
   },
   {
     id: "model",
-    label: "Model & Evaluatie",
+    label: "Model",
     icon: "model",
     tint: "imported",
     hint: "Train server-side ML op PostgreSQL, vergelijk Top-20 Hits & Recall en publiceer versies.",
   },
   {
     id: "ai",
-    label: "AI & Security",
-    icon: "shield",
+    label: "AI-Briefing",
+    icon: "sparkle",
     tint: "accent",
-    hint: "Genereer check-briefings, inspecteer ai_audit_logs en voer live Security Self-Tests uit.",
+    hint: "Genereer check-brede Google Gemini briefings en bekijk human-in-the-loop waarborgen.",
+  },
+  {
+    id: "debug",
+    label: "Test & Debug",
+    icon: "shield",
+    tint: "success",
+    hint: "Voer live Security & RBAC Self-Tests uit, inspecteer ai_audit_logs en systeemdiagnostiek.",
   },
 ];
 
@@ -120,6 +130,10 @@ export const App: React.FC = () => {
   const [role, setRole] = useState<"Planner" | "Lead">(readSavedRole);
   const [activeTab, setActiveTab] = useState<TabId>("checks");
 
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [sessionMessage, setSessionMessage] = useState<string | null>(null);
+
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [checks, setChecks] = useState<CheckSummary[]>([]);
   const [activeCheckId, setActiveCheckId] = useState<string | null>(null);
@@ -141,7 +155,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.0.0 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.1.0 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -202,6 +216,18 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUnauthorized = useCallback((message?: string) => {
+    abortRef.current?.abort();
+    setAuthUser(null);
+    setMoreOpen(false);
+    setHelpOpen(false);
+    setAboutModalTab(null);
+    setSettingsOpen(false);
+    setSessionMessage(
+      message || "Uw sessie is verlopen of niet meer actief. Log opnieuw in.",
+    );
+  }, []);
+
   const startOperation = useCallback(
     async <T,>(
       label: string,
@@ -225,6 +251,10 @@ export const App: React.FC = () => {
           setStatusText("Bewerking geannuleerd door gebruiker.");
           return null;
         }
+        if (err instanceof ApiError && err.status === 401) {
+          handleUnauthorized(err.message);
+          return null;
+        }
         const msg = err instanceof Error ? err.message : "Onbekende fout opgetreden.";
         setStatusText(`Fout: ${msg}`);
         throw err;
@@ -239,7 +269,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [],
+    [handleUnauthorized],
   );
 
   const handleCancelOperation = () => {
@@ -250,10 +280,13 @@ export const App: React.FC = () => {
     async (checkId: string, usePostReview: boolean, signal?: AbortSignal) => {
       const [detail, scoreRes] = await Promise.all([
         api.getCheckDetail(checkId, usePostReview, signal),
-        api.scoreCheck(checkId, signal).catch(() => ({
-          modelVersion: null,
-          scores: [] as ScoredCard[],
-        })),
+        api.scoreCheck(checkId, signal).catch((err) => {
+          if (err instanceof ApiError && err.status === 401) throw err;
+          return {
+            modelVersion: null,
+            scores: [] as ScoredCard[],
+          };
+        }),
       ]);
       setCheckDetail(detail);
       setScoresModelVersion(scoreRes.modelVersion);
@@ -272,7 +305,8 @@ export const App: React.FC = () => {
   );
 
   const refreshAll = useCallback(
-    async (preferredCheckId?: string | null) => {
+    async (preferredCheckId?: string | null, postReviewOverride?: boolean) => {
+      const usePostReview = postReviewOverride ?? postReview;
       try {
         await startOperation("Gegevens vernieuwen...", "~1s", async (signal, setPct) => {
           const [healthRes, checksRes, modelsRes, auditRes] = await Promise.all([
@@ -300,7 +334,7 @@ export const App: React.FC = () => {
 
           setActiveCheckId(targetId);
           if (targetId) {
-            await fetchCheckData(targetId, postReview, signal);
+            await fetchCheckData(targetId, usePostReview, signal);
           } else {
             setCheckDetail(null);
             setScores([]);
@@ -319,13 +353,62 @@ export const App: React.FC = () => {
     [activeCheckId, fetchCheckData, postReview, startOperation],
   );
 
-  // Initial startup load (guard against StrictMode double-invocation aborting PGlite bootstrap)
+  // Initial session check (guard against StrictMode double-invocation)
   useEffect(() => {
     if (didBootRef.current) return;
     didBootRef.current = true;
-    void refreshAll();
+
+    const boot = async () => {
+      try {
+        const me = await api.getMe();
+        if (me.authenticated && me.user) {
+          setAuthUser(me.user);
+          const nextRole: "Planner" | "Lead" =
+            me.user.role === "planner" ? "Planner" : "Lead";
+          setRole(nextRole);
+          setPostReview(nextRole === "Lead");
+          setAuthChecked(true);
+          await refreshAll(null, nextRole === "Lead");
+          return;
+        }
+      } catch {
+        // Not authenticated or backend booting
+      }
+      setAuthUser(null);
+      setAuthChecked(true);
+    };
+
+    void boot();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const handleAuthenticated = async (user: AuthUser) => {
+    setSessionMessage(null);
+    setAuthUser(user);
+    const nextRole: "Planner" | "Lead" = user.role === "planner" ? "Planner" : "Lead";
+    setRole(nextRole);
+    setPostReview(nextRole === "Lead");
+    setActiveTab("checks");
+    await refreshAll(null, nextRole === "Lead");
+  };
+
+  const handleLogout = async () => {
+    setMoreOpen(false);
+    abortRef.current?.abort();
+    try {
+      await api.logout();
+    } catch {
+      // Ignore logout network errors
+    }
+    setAuthUser(null);
+    setChecks([]);
+    setActiveCheckId(null);
+    setCheckDetail(null);
+    setSelectedCardId(null);
+    setScores([]);
+    setAuditLogs([]);
+    setSessionMessage(null);
+  };
 
   const handleLoadDemo = async () => {
     try {
@@ -583,8 +666,28 @@ export const App: React.FC = () => {
       setAuditLogs(res.logs);
       setSecurityPosture(res.posture);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleUnauthorized(err.message);
+        return;
+      }
       setStatusText(
         err instanceof Error ? `Auditfout: ${err.message}` : "Auditlog laden mislukt.",
+      );
+    }
+  };
+
+  const handleRefreshHealth = async () => {
+    try {
+      const healthRes = await api.getHealth();
+      setHealth(healthRes);
+      setStatusText(`Systeemstatus vernieuwd (v${healthRes.version}, ${healthRes.dbMode}).`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleUnauthorized(err.message);
+        return;
+      }
+      setStatusText(
+        err instanceof Error ? `Statusfout: ${err.message}` : "Health ophalen mislukt.",
       );
     }
   };
@@ -647,28 +750,111 @@ export const App: React.FC = () => {
     cardId: string,
     question: string,
   ): Promise<AiAdviceResponse> => {
-    return api.adviseCard({ checkId, cardId, question });
+    try {
+      return await api.adviseCard({ checkId, cardId, question });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleUnauthorized(err.message);
+      }
+      throw err;
+    }
   };
+
+  const handleRunRbacTrainTest = async (): Promise<{
+    status: number;
+    allowed: boolean;
+    message: string;
+  }> => {
+    try {
+      const res = await api.trainModel();
+      setLatestTrainReport(res.report);
+      const [modelsRes, healthRes] = await Promise.all([
+        api.getModels(),
+        api.getHealth(),
+      ]);
+      setModelVersions(modelsRes.versions);
+      setActiveModelVersion(modelsRes.activeVersion);
+      setHealth(healthRes);
+      if (activeCheckId) {
+        const scoreRes = await api.scoreCheck(activeCheckId).catch(() => null);
+        if (scoreRes) {
+          setScoresModelVersion(scoreRes.modelVersion);
+          setScores(scoreRes.scores);
+        }
+      }
+      return {
+        status: 200,
+        allowed: true,
+        message: `Model ${res.model.version} getraind als rol '${authUser?.role ?? "lead"}'.`,
+      };
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          handleUnauthorized(err.message);
+        }
+        return {
+          status: err.status,
+          allowed: false,
+          message: err.message,
+        };
+      }
+      return {
+        status: 500,
+        allowed: false,
+        message: err instanceof Error ? err.message : "Onbekende RBAC-testfout.",
+      };
+    }
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="login-shell">
+        <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
+          <AppLogo size={36} />
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.1.0</div>
+          <div className="muted-text" style={{ fontSize: 12.5 }}>
+            Sessie controleren...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <LoginView
+        themeMode={themeMode}
+        themeLabel={THEME_LABELS[themeMode]}
+        initialMessage={sessionMessage}
+        onCycleTheme={cycleTheme}
+        onAuthenticated={(user) => void handleAuthenticated(user)}
+      />
+    );
+  }
+
+  const isPlannerRole = authUser.role === "planner";
 
   return (
     <div className="app-shell">
-      {/* Band 1: Top Command Bar (46px) */}
+      {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title="HangarFlow Web v2.0.0">
-          <AppLogo size={20} />
+        <div className="cmd-brand-badge" title="HangarFlow Web v2.1.0">
+          <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v2.0.0</span>
+          <span className="cmd-brand-version">v2.1.0</span>
         </div>
 
         {/* 1. Primary CTA: Laad Demo */}
         <button
           type="button"
           className="cmd-tab is-primary"
-          disabled={busy}
+          disabled={busy || isPlannerRole}
           onClick={() => void handleLoadDemo()}
           onMouseEnter={() =>
             setHoverHint(
-              "Laad de volledige fictieve C-check dataset (seed=42) in PostgreSQL / PGlite.",
+              isPlannerRole
+                ? "Demodata laden vereist rol 'lead' (RBAC)."
+                : "Laad de volledige fictieve C-check dataset (seed=42) in PostgreSQL / PGlite.",
             )
           }
           onMouseLeave={() => setHoverHint(null)}
@@ -677,7 +863,7 @@ export const App: React.FC = () => {
           <span>Laad Demo</span>
         </button>
 
-        {/* 2. Domain Tabs */}
+        {/* 2. 6 Domain Tabs */}
         {DOMAIN_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -697,7 +883,7 @@ export const App: React.FC = () => {
           );
         })}
 
-        {/* 3. Vernieuwen */}
+        {/* 3. Vernieuwen (icon-only) */}
         <button
           type="button"
           className="cmd-tab icon-only"
@@ -713,10 +899,12 @@ export const App: React.FC = () => {
           <FluentIcon name="refresh" size={14} tint="current" />
         </button>
 
-        {/* 4. Annuleren (always last before spacer, danger tone, enabled only when busy) */}
+        {/* 4. Annuleren (icon-only compact, danger tone, enabled only when busy) */}
         <button
           type="button"
-          className="cmd-tab is-danger"
+          className="cmd-tab icon-only is-danger"
+          aria-label="Annuleren"
+          title="Annuleren"
           disabled={!busy}
           onClick={handleCancelOperation}
           onMouseEnter={() =>
@@ -729,12 +917,46 @@ export const App: React.FC = () => {
             size={14}
             tint={busy ? "danger" : "muted"}
           />
-          <span>Annuleren</span>
         </button>
 
         <div className="cmd-spacer" />
 
-        {/* Right Utility Cluster (FIXED order: Thema -> Meer -> Help) */}
+        {/* Right Utility Cluster: User pill + Uitloggen + Thema -> Meer -> Help */}
+        <div
+          className="cmd-user-pill"
+          title={`Ingelogd als ${authUser.displayName} (${authUser.username}) · rol: ${authUser.role}`}
+        >
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {authUser.username}
+          </span>
+          <span
+            className={`cmd-user-role ${
+              isPlannerRole ? "role-planner" : "role-lead"
+            }`}
+          >
+            {authUser.role}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="cmd-tab icon-only"
+          aria-label="Uitloggen"
+          title="Uitloggen"
+          onClick={() => void handleLogout()}
+          onMouseEnter={() =>
+            setHoverHint(`Uitloggen (${authUser.username} · ${authUser.role}).`)
+          }
+          onMouseLeave={() => setHoverHint(null)}
+        >
+          <FluentIcon name="lock" size={14} tint="danger" />
+        </button>
+
         <button
           type="button"
           className="cmd-tab"
@@ -760,7 +982,7 @@ export const App: React.FC = () => {
           onClick={() => setMoreOpen((o) => !o)}
           onMouseEnter={() =>
             setHoverHint(
-              "Meer opties: Over & Versienotities, Gebruikte Technologieën en Instellingen.",
+              "Meer opties: Over & Versienotities, Gebruikte Technologieën, Instellingen en Uitloggen.",
             )
           }
           onMouseLeave={() => setHoverHint(null)}
@@ -780,7 +1002,7 @@ export const App: React.FC = () => {
             setHoverHint("Open de kaartgebaseerde Hulpgids (sneltoets F1).")
           }
           onMouseLeave={() => setHoverHint(null)}
-          style={{ padding: "0 10px" }}
+          style={{ padding: "0 9px" }}
         >
           <FluentIcon name="help" size={14} tint="drive" />
         </button>
@@ -809,6 +1031,9 @@ export const App: React.FC = () => {
         </div>
 
         <div className="status-pills">
+          <SemanticPill tone={isPlannerRole ? "drive" : "teal"} dot>
+            {isPlannerRole ? "RBAC: planner (lezen)" : `RBAC: ${authUser.role}`}
+          </SemanticPill>
           <SemanticPill
             tone={health?.dbMode === "postgres" ? "success" : "drive"}
             dot
@@ -893,17 +1118,31 @@ export const App: React.FC = () => {
         )}
 
         {activeTab === "ai" && (
-          <AiSecurityView
+          <AiBriefingView
+            checks={checks}
+            activeCheckId={activeCheckId}
+            health={health}
+            busy={busy}
+            onSelectCheck={(id) => void handleSelectCheck(id)}
+            onGenerateBriefing={handleGenerateBriefing}
+          />
+        )}
+
+        {activeTab === "debug" && (
+          <DebugView
             checks={checks}
             activeCheckId={activeCheckId}
             defaultCardId={selectedCardId ?? checkDetail?.cards[0]?.cardId ?? null}
             auditLogs={auditLogs}
             posture={securityPosture}
+            health={health}
+            authUser={authUser}
+            themeMode={themeMode}
             busy={busy}
-            onSelectCheck={(id) => void handleSelectCheck(id)}
             onRefreshAudit={handleRefreshAudit}
-            onGenerateBriefing={handleGenerateBriefing}
+            onRefreshHealth={handleRefreshHealth}
             onRunSecurityTestAdvice={handleRunSecurityTestAdvice}
+            onRunRbacTrainTest={handleRunRbacTrainTest}
           />
         )}
       </main>
@@ -953,6 +1192,16 @@ export const App: React.FC = () => {
               <FluentIcon name="settings" size={14} tint="accent" />
               <span>Instellingen</span>
             </button>
+            <div className="more-menu-divider" />
+            <button
+              type="button"
+              role="menuitem"
+              className="more-menu-item"
+              onClick={() => void handleLogout()}
+            >
+              <FluentIcon name="lock" size={14} tint="danger" />
+              <span>Uitloggen ({authUser.username})</span>
+            </button>
           </div>
         </>
       )}
@@ -974,6 +1223,7 @@ export const App: React.FC = () => {
           onThemeChange={setThemeMode}
           role={role}
           onRoleChange={handleRoleChange}
+          authUser={authUser}
           health={health}
           onClose={() => setSettingsOpen(false)}
         />
