@@ -66,9 +66,9 @@ it("keeps API keys and database credentials out of built browser JavaScript", as
   const scripts = await browserScripts();
   expect(scripts.length).toBeGreaterThan(0);
   for (const { name, code } of scripts) {
-    // The security UI names OPENAI_API_KEY in help text and example prompts.
-    expect(/\bsk-[\w-]{8,}/.test(code), name + " contains an API key").toBe(false);
-    expect(/\b(?:OPENAI_API_KEY|DATABASE_URL)["']?\s*[:=]\s*["'][^"' \r\n]+["']/.test(code),
+    // The security UI names GEMINI_API_KEY in help text and example prompts.
+    expect(/\b(?:sk-|AIza)[\w-]{8,}/.test(code), name + " contains an API key").toBe(false);
+    expect(/\b(?:GEMINI_API_KEY|OPENAI_API_KEY|DATABASE_URL)["']?\s*[:=]\s*["'][^"' \r\n]+["']/.test(code),
       name + " contains a server environment value").toBe(false);
     expect(/\bpostgres(?:ql)?:\/\/[^/\s"'@]+:[^/\s"'@]+@/i.test(code),
       name + " contains database credentials").toBe(false);
@@ -86,7 +86,7 @@ it("redacts email addresses, Dutch mobile numbers, BSN-like IDs, and aircraft re
 describe("security controls through the API", () => {
   beforeEach(async () => {
     vi.stubEnv("DATABASE_URL", undefined);
-    vi.stubEnv("OPENAI_API_KEY", undefined);
+    vi.stubEnv("GEMINI_API_KEY", undefined);
     await resetDatabaseForTests();
   });
 

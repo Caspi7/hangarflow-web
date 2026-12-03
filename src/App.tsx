@@ -52,14 +52,14 @@ const DOMAIN_TABS: {
     label: "Planning",
     icon: "board",
     tint: "teal",
-    hint: "Planning & Leadreview: vergelijk Oorspronkelijk vs. Na leadreview, verplaats kaarten en vraag ChatGPT-advies.",
+    hint: "Planning & Leadreview: vergelijk Oorspronkelijk vs. Na leadreview, verplaats kaarten en vraag Gemini-advies.",
   },
   {
     id: "reviews",
     label: "Reviewpunten",
     icon: "warning",
     tint: "warning",
-    hint: "Bekijk Top-N geprioriteerde reviewpunten met ML-score, baseline en 1-klik ChatGPT-uitleg.",
+    hint: "Bekijk Top-N geprioriteerde reviewpunten met ML-score, baseline en 1-klik Gemini-uitleg.",
   },
   {
     id: "model",
@@ -596,7 +596,7 @@ export const App: React.FC = () => {
   ): Promise<AiAdviceResponse | null> => {
     try {
       return await startOperation(
-        `ChatGPT-advies ophalen voor ${cardId}...`,
+        `Gemini-advies ophalen voor ${cardId}...`,
         "~4s",
         async (signal) => {
           const advice = await api.adviseCard({ checkId, cardId, question }, signal);
@@ -816,10 +816,10 @@ export const App: React.FC = () => {
             {health?.dbMode === "postgres" ? "PostgreSQL" : "Lokaal PGlite"}
           </SemanticPill>
           <SemanticPill
-            tone={health?.openaiConfigured ? "teal" : "warning"}
+            tone={health?.aiConfigured ? "teal" : "warning"}
             dot
           >
-            {health?.openaiConfigured ? "ChatGPT API actief" : "Lokale fallback"}
+            {health?.aiConfigured ? "Gemini API actief" : "Lokale fallback"}
           </SemanticPill>
           <SemanticPill tone="imported">100% Fictieve Data</SemanticPill>
         </div>

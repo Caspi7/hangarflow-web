@@ -8,7 +8,7 @@ Webprototype voor C-checkplanning en leadreview. Je kunt taakkaarten beoordelen,
 npm install && npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173) en kies **Laad Demo (seed=42)**. Lokaal zijn nul cloudaccounts nodig. Zonder `DATABASE_URL` gebruikt de backend ingebouwde PGlite (PostgreSQL) in `.data/pglite`. Zonder `OPENAI_API_KEY` geeft de backend deterministisch advies op basis van regels.
+Open [http://localhost:5173](http://localhost:5173) en kies **Laad Demo (seed=42)**. Lokaal zijn nul cloudaccounts nodig. Zonder `DATABASE_URL` gebruikt de backend ingebouwde PGlite (PostgreSQL) in `.data/pglite`. Zonder `GEMINI_API_KEY` geeft de backend deterministisch advies op basis van regels.
 
 - `npm test` voert de Vitest-suite uit.
 - `npm run build` controleert de TypeScript-types en bouwt de frontend naar `dist`.
@@ -20,14 +20,14 @@ Open [http://localhost:5173](http://localhost:5173) en kies **Laad Demo (seed=42
 | Frontend | React 19, TypeScript en Vite. De interface volgt de Fluent Desktop UI-stijl met vier thema’s: System, Light, Dark en Dark Blue. |
 | Backend-API | Netlify Functions v2 in `netlify/functions/*`. De lokale Vite-middleware roept dezelfde handlers aan. [Lokale middleware](server/dev-api.ts) |
 | Database | PostgreSQL via Drizzle ORM, met `pg` voor Supabase/Postgres en `@electric-sql/pglite` lokaal. Het schema telt 11 tabellen, waaronder `ai_audit_logs` en `rate_limits`. De tweede migratie regelt Supabase Row Level Security (RLS). [Databaselaag](db/index.ts) · [Initieel schema](db/migrations/0001_initial.sql) · [RLS-migratie](db/migrations/0002_supabase_rls.sql) |
-| AI via API | De server gebruikt OpenAI Chat Completions met standaard `gpt-4o-mini` voor kaartadvies en checkbriefings. De handlers detecteren promptinjectie in de vraag, maskeren herkende gevoelige gegevens vóór verzending en valideren de gestructureerde JSON-uitvoer met Zod. [Kaartadvies](netlify/functions/ai-advise.ts) · [Checkbriefing](netlify/functions/ai-check-summary.ts) |
+| AI via API | De server gebruikt Google Gemini (`gemini-2.5-flash` standaard, gratis tier beschikbaar) via de REST API voor kaartadvies en checkbriefings. De handlers detecteren promptinjectie in de vraag, maskeren herkende gevoelige gegevens vóór verzending en valideren de gestructureerde JSON-uitvoer met Zod. [Kaartadvies](netlify/functions/ai-advise.ts) · [Checkbriefing](netlify/functions/ai-check-summary.ts) |
 | Modeltraining op de website | **Train model op PostgreSQL** start de server-side TypeScript-port van de logistische regressie (`LogisticRegression`) uit de Rust-desktopapp `kp04-c-check-desktop`. De chronologische train-, validatie- en testsplit groepeert varianten per `base_plan_id`. Het modelartefact met gewichten en evaluatierapport wordt als JSONB opgeslagen in `model_versions.artifact_json`. [ML-code](shared/ml.ts) · [Trainingsendpoint](netlify/functions/model.ts) |
 
 ## Publiceren op Supabase + Netlify
 
 1. Maak een Supabase-project aan.
 2. Voer in de SQL-editor eerst [0001_initial.sql](db/migrations/0001_initial.sql) uit en daarna [0002_supabase_rls.sql](db/migrations/0002_supabase_rls.sql).
-3. Koppel de repository aan Netlify. Stel voor de Functions `DATABASE_URL` in op de PostgreSQL-verbindingsstring van Supabase, `OPENAI_API_KEY` op de geheime API-sleutel voor live advies en `OPENAI_MODEL` op `gpt-4o-mini`. Met een lege OpenAI-sleutel blijft de fallback actief. [Voorbeeldvariabelen](.env.example)
+3. Koppel de repository aan Netlify. Stel voor de Functions `DATABASE_URL` in op de PostgreSQL-verbindingsstring van Supabase, `GEMINI_API_KEY` op je gratis Google AI Studio API-sleutel voor live advies en `GEMINI_MODEL` op `gemini-2.5-flash`. Met een lege Gemini-sleutel blijft de fallback actief. [Voorbeeldvariabelen](.env.example)
 4. Deploy de site. [netlify.toml](netlify.toml) configureert `npm run build`, publicatiemap `dist` en functiemap `netlify/functions`. Open de site en laad de demo.
 
 ## Terug naar Desktop-applicatie

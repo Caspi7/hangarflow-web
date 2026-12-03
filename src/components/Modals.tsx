@@ -125,19 +125,19 @@ const GUIDE_SECTIONS: {
     ],
   },
   {
-    id: "chatgpt-security",
-    label: "ChatGPT & Security",
-    subtitle: "ChatGPT API-integratie & Beveiligingsarchitectuur",
+    id: "gemini-security",
+    label: "Gemini & Security",
+    subtitle: "Google Gemini API-integratie & Beveiligingsarchitectuur",
     cards: [
       {
         title: "Gestructureerd kaartadvies & Check-briefing",
         badge: { label: "Server-Only Key", tone: "teal" },
-        body: "Vraag per kaart gestructureerd ChatGPT-advies (samenvatting, risiconiveau, aanbevolen actie, aandachtspunten en beperkingen) of genereer een check-brede knelpuntenbriefing. Zonder OPENAI_API_KEY schakelt de backend transparant over op de lokale fallback.",
+        body: "Vraag per kaart gestructureerd Gemini-advies (samenvatting, risiconiveau, aanbevolen actie, aandachtspunten en beperkingen) of genereer een check-brede knelpuntenbriefing. Zonder GEMINI_API_KEY schakelt de backend transparant over op de lokale fallback.",
       },
       {
         title: "Prompt Injection Guard & PII-redactie",
         badge: { label: "OWASP LLM01", tone: "success" },
-        body: "Alle gebruikersvragen worden server-side gecontroleerd op prompt-injection patronen en ontdaan van PII (e-mailadressen, telefoonnummers, BSN/ID's) voordat een prompt naar OpenAI gaat. Elke aanroep wordt gelogd in ai_audit_logs.",
+        body: "Alle gebruikersvragen worden server-side gecontroleerd op prompt-injection patronen en ontdaan van PII (e-mailadressen, telefoonnummers, BSN/ID's) voordat een prompt naar Google Gemini gaat. Elke aanroep wordt gelogd in ai_audit_logs.",
         example:
           "Probeer in 'AI & Security' de interactieve Security Self-Test om injection-blokkering en PII-maskering live te testen.",
       },
@@ -161,7 +161,7 @@ const GUIDE_SECTIONS: {
       {
         title: "Stack & Deployment",
         badge: { label: "v2.0.0", tone: "neutral" },
-        body: "React 19 + TypeScript + Vite frontend, Netlify Functions + Node dev API middleware, Drizzle ORM met PostgreSQL (productie) of lokaal embedded PGlite (ontwikkeling zonder externe DB), en OpenAI Node SDK.",
+        body: "React 19 + TypeScript + Vite frontend, Netlify Functions + Node dev API middleware, Drizzle ORM met PostgreSQL (productie) of lokaal embedded PGlite (ontwikkeling zonder externe DB), en Google Gemini REST API.",
       },
     ],
   },
@@ -260,7 +260,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               </div>
               <div className="muted-text" style={{ marginTop: 2 }}>
                 C-check &amp; Leadreview werkbank — volledige web-port met PostgreSQL,
-                server-side ML-training en beveiligde ChatGPT API-integratie.
+                server-side ML-training en beveiligde Google Gemini API-integratie.
               </div>
               <div className="row-gap-6" style={{ marginTop: 6 }}>
                 <SemanticPill tone="imported">100% Fictieve Data</SemanticPill>
@@ -271,11 +271,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({
                   {health?.dbMode === "postgres" ? "PostgreSQL" : "Lokaal PGlite"}
                 </SemanticPill>
                 <SemanticPill
-                  tone={health?.openaiConfigured ? "teal" : "warning"}
+                  tone={health?.aiConfigured ? "teal" : "warning"}
                   dot
                 >
-                  {health?.openaiConfigured
-                    ? `ChatGPT (${health.openaiModel})`
+                  {health?.aiConfigured
+                    ? `Gemini (${health.aiModel})`
                     : "Lokale AI-fallback"}
                 </SemanticPill>
               </div>
@@ -305,7 +305,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
                 JSONB-compatibiliteit met HangarFlow Desktop.
               </li>
               <li>
-                Beveiligde ChatGPT-integratie met PII-redactie, prompt-injection detectie,
+                Beveiligde Google Gemini-integratie met PII-redactie, prompt-injection detectie,
                 rate-limiting en live auditlog + Security Self-Test.
               </li>
             </ul>
@@ -336,10 +336,10 @@ export const AboutModal: React.FC<AboutModalProps> = ({
           <div className="guide-card">
             <div className="guide-card-title">
               <span>AI, ML &amp; Validatie</span>
-              <SemanticPill tone="teal">OpenAI SDK + Zod + PapaParse</SemanticPill>
+              <SemanticPill tone="teal">Gemini REST API + Zod + PapaParse</SemanticPill>
             </div>
             <p className="guide-card-body">
-              Server-side OpenAI API-integratie met Zod-schema&apos;s, OWASP LLM01 prompt-injection
+              Server-side Google Gemini API-integratie met Zod-schema&apos;s, OWASP LLM01 prompt-injection
               bescherming, PII-redactie, audit logging en deterministische lokale ML-scoring.
             </p>
           </div>
@@ -427,8 +427,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
             <span className="kv-label">AI-status</span>
             <span>
-              {health?.openaiConfigured
-                ? `ChatGPT API actief (${health.openaiModel})`
+              {health?.aiConfigured
+                ? `Gemini API actief (${health.aiModel})`
                 : "Lokale deterministische fallback"}
             </span>
             <span className="kv-label">Actief ML-model</span>

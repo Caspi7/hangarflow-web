@@ -164,7 +164,7 @@ export const ReviewPointsView: React.FC<ReviewPointsViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleExplainWithChatGpt = async () => {
+  const handleExplainWithGemini = async () => {
     if (!activeCheckId || !selectedCard) return;
     setAiLoading(true);
     try {
@@ -358,7 +358,7 @@ export const ReviewPointsView: React.FC<ReviewPointsViewProps> = ({
           />
         </div>
 
-        {/* 1-Click ChatGPT Explanation Drawer */}
+        {/* 1-Click Gemini Explanation Drawer */}
         <div
           className="section-card"
           style={{ width: 370, minWidth: 300, flexShrink: 0 }}
@@ -382,7 +382,7 @@ export const ReviewPointsView: React.FC<ReviewPointsViewProps> = ({
           <div className="scroll-area col-gap-7" style={{ gap: 8 }}>
             {!selectedCard ? (
               <div className="readonly-box muted-text">
-                Selecteer een reviewpunt in de tabel om details en ChatGPT-uitleg te
+                Selecteer een reviewpunt in de tabel om details en Gemini-uitleg te
                 bekijken.
               </div>
             ) : (
@@ -427,13 +427,13 @@ export const ReviewPointsView: React.FC<ReviewPointsViewProps> = ({
                   type="button"
                   className="btn btn-primary"
                   disabled={busy || aiLoading || !activeCheckId}
-                  onClick={() => void handleExplainWithChatGpt()}
+                  onClick={() => void handleExplainWithGemini()}
                 >
                   <FluentIcon name="sparkle" size={14} />
                   <span>
                     {aiLoading
-                      ? "ChatGPT-uitleg ophalen..."
-                      : "Vraag 1-klik ChatGPT-uitleg"}
+                      ? "Gemini-uitleg ophalen..."
+                      : "Vraag 1-klik Gemini-uitleg"}
                   </span>
                 </button>
 

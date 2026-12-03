@@ -758,7 +758,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             {!selectedCard ? (
               <div className="readonly-box muted-text">
                 Selecteer een taakkaart op het bord of in de lijst om afhankelijkheden,
-                mutaties, verplaatsing en ChatGPT-advies te bekijken.
+                mutaties, verplaatsing en Gemini-advies te bekijken.
               </div>
             ) : (
               <>
@@ -908,10 +908,10 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                   )}
                 </form>
 
-                {/* ChatGPT Advice Box */}
+                {/* Gemini Advice Box */}
                 <div className="guide-card" style={{ gap: 7 }}>
                   <strong style={{ fontSize: 13 }}>
-                    ChatGPT-advies voor {selectedCard.taskCode}
+                    Gemini-advies voor {selectedCard.taskCode}
                   </strong>
                   <input
                     type="text"
@@ -928,7 +928,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                   >
                     <FluentIcon name="sparkle" size={14} tint="accent" />
                     <span>
-                      {aiLoading ? "ChatGPT-advies ophalen..." : "Vraag ChatGPT-advies"}
+                      {aiLoading ? "Gemini-advies ophalen..." : "Vraag Gemini-advies"}
                     </span>
                   </button>
                   {aiAdvice && aiAdvice.cardId === selectedCard.cardId && (

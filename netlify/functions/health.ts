@@ -16,8 +16,8 @@ export default async function handler(req: Request): Promise<Response> {
       appName: APP_NAME,
       version: APP_VERSION,
       dbMode: getDbMode(),
-      openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
-      openaiModel: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      aiModel: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
       activeModelVersion: activeModel?.version ?? null,
     };
     return jsonResponse(payload, 200);

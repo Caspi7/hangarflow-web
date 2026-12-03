@@ -28,14 +28,14 @@ export const AiAdviceCard: React.FC<AiAdviceCardProps> = ({ advice }) => {
       >
         <div className="row-gap-6">
           <FluentIcon name="sparkle" size={14} tint="accent" />
-          <strong style={{ fontSize: 13 }}>ChatGPT Kaartadvies</strong>
+          <strong style={{ fontSize: 13 }}>Gemini Kaartadvies</strong>
           <SemanticPill tone={RISK_TONE[advice.risicoNiveau]}>
             Risico: {advice.risicoNiveau}
           </SemanticPill>
         </div>
         <div className="row-gap-6">
-          <SemanticPill tone={advice.mode === "openai" ? "teal" : "warning"} dot>
-            {advice.mode === "openai" ? "ChatGPT API" : "Lokale fallback"}
+          <SemanticPill tone={advice.mode === "gemini" ? "teal" : "warning"} dot>
+            {advice.mode === "gemini" ? "Gemini API" : "Lokale fallback"}
           </SemanticPill>
           {advice.piiRedacted && (
             <SemanticPill tone="imported">PII Gemaskeerd</SemanticPill>

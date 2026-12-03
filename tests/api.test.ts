@@ -45,7 +45,7 @@ async function call<T>(
 
 beforeEach(async () => {
   vi.stubEnv("DATABASE_URL", undefined);
-  vi.stubEnv("OPENAI_API_KEY", undefined);
+  vi.stubEnv("GEMINI_API_KEY", undefined);
   await resetDatabaseForTests();
 });
 
@@ -67,7 +67,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   expect(health).toMatchObject({
     version: "2.0.0",
     dbMode: "pglite",
-    openaiConfigured: false,
+    aiConfigured: false,
     activeModelVersion: null,
   });
 

@@ -210,7 +210,7 @@ export interface CheckDetailPayload {
 }
 
 export interface AiAdviceResponse {
-  mode: "openai" | "local-fallback";
+  mode: "gemini" | "local-fallback";
   model: string;
   checkId: string;
   cardId: string;
@@ -226,7 +226,7 @@ export interface AiAdviceResponse {
 }
 
 export interface AiCheckSummaryResponse {
-  mode: "openai" | "local-fallback";
+  mode: "gemini" | "local-fallback";
   model: string;
   checkId: string;
   briefing: string;
@@ -272,8 +272,8 @@ export interface HealthStatus {
   appName: string;
   version: string;
   dbMode: "postgres" | "pglite";
-  openaiConfigured: boolean;
-  openaiModel: string;
+  aiConfigured: boolean;
+  aiModel: string;
   activeModelVersion: string | null;
 }
 
