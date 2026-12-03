@@ -57,7 +57,12 @@ async function openConnection(databaseUrl: string | undefined): Promise<Connecti
     import("drizzle-orm/pglite"),
   ]);
   const inMemory = process.env.NODE_ENV === "test" || process.env.VITEST !== undefined;
-  const dataDir = inMemory ? "memory://" : ".data/pglite";
+  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const dataDir = inMemory
+    ? "memory://"
+    : isServerless
+      ? "/tmp/hangarflow-pglite"
+      : ".data/pglite";
   if (!inMemory) await mkdir(dataDir, { recursive: true });
 
   const client = await PGlite.create(dataDir);
