@@ -1,0 +1,71 @@
+review_id,check_id,card_id,old_shift,new_shift,reason,related_card_id,status
+REV-2025-01,CHK-2025-01,CARD-008,4,7,toegang tot werkgebied,CARD-003,finalized
+REV-2025-01,CHK-2025-01,CARD-025,9,11,materiaal,CARD-002,finalized
+REV-2025-01,CHK-2025-01,CARD-020,7,8,volgorde,CARD-013,finalized
+REV-2025-01,CHK-2025-01,CARD-018,8,9,toegang tot werkgebied,CARD-011,finalized
+REV-2025-01,CHK-2025-01,CARD-032,12,13,materiaal,,finalized
+REV-2025-01,CHK-2025-01,CARD-029,11,13,volgorde,,finalized
+REV-2025-01,CHK-2025-01,CARD-015,6,8,toegang tot werkgebied,,finalized
+REV-2025-01,CHK-2025-01,CARD-035,13,14,volgorde,,finalized
+REV-2025-01,CHK-2025-01,CARD-026,10,12,materiaal,,finalized
+REV-2025-01,CHK-2025-01,CARD-026,12,10,materiaal weer beschikbaar,,finalized
+REV-2025-01,CHK-2025-01,CARD-022,9,10,materiaal,,finalized
+REV-2025-01,CHK-2025-01,CARD-022,10,9,materiaal weer beschikbaar,,finalized
+REV-2025-02,CHK-2025-02,CARD-008,4,5,toegang tot werkgebied,CARD-003,finalized
+REV-2025-02,CHK-2025-02,CARD-023,9,10,materiaal,CARD-002,finalized
+REV-2025-02,CHK-2025-02,CARD-019,7,9,volgorde,CARD-013,finalized
+REV-2025-02,CHK-2025-02,CARD-017,8,9,toegang tot werkgebied,CARD-011,finalized
+REV-2025-02,CHK-2025-02,CARD-030,12,13,materiaal,,finalized
+REV-2025-02,CHK-2025-02,CARD-016,7,9,toegang tot werkgebied,,finalized
+REV-2025-02,CHK-2025-02,CARD-010,4,5,volgorde,,finalized
+REV-2025-02,CHK-2025-02,CARD-021,10,12,volgorde,,finalized
+REV-2025-02,CHK-2025-02,CARD-031,12,14,materiaal,,finalized
+REV-2025-02,CHK-2025-02,CARD-031,14,12,materiaal weer beschikbaar,,finalized
+REV-2025-02,CHK-2025-02,CARD-027,11,12,materiaal,,finalized
+REV-2025-02,CHK-2025-02,CARD-027,12,11,materiaal weer beschikbaar,,finalized
+REV-2025-03,CHK-2025-03,CARD-023,9,10,materiaal,CARD-002,finalized
+REV-2025-03,CHK-2025-03,CARD-018,7,8,volgorde,CARD-011,finalized
+REV-2025-03,CHK-2025-03,CARD-016,8,9,toegang tot werkgebied,CARD-009,finalized
+REV-2025-03,CHK-2025-03,CARD-030,12,14,materiaal,,finalized
+REV-2025-03,CHK-2025-03,CARD-006,4,6,volgorde,,finalized
+REV-2025-03,CHK-2025-03,CARD-009,5,6,volgorde,,finalized
+REV-2025-03,CHK-2025-03,CARD-019,9,10,materiaal,,finalized
+REV-2025-03,CHK-2025-03,CARD-027,11,12,materiaal,,finalized
+REV-2025-03,CHK-2025-03,CARD-027,12,11,materiaal weer beschikbaar,,finalized
+REV-2025-03,CHK-2025-03,CARD-010,5,6,materiaal,,finalized
+REV-2025-03,CHK-2025-03,CARD-010,6,5,materiaal weer beschikbaar,,finalized
+REV-2025-04,CHK-2025-04,CARD-008,4,7,toegang tot werkgebied,CARD-003,finalized
+REV-2025-04,CHK-2025-04,CARD-025,9,11,materiaal,CARD-002,finalized
+REV-2025-04,CHK-2025-04,CARD-020,7,8,volgorde,CARD-013,finalized
+REV-2025-04,CHK-2025-04,CARD-018,8,9,toegang tot werkgebied,CARD-011,finalized
+REV-2025-04,CHK-2025-04,CARD-032,12,13,materiaal,,finalized
+REV-2025-04,CHK-2025-04,CARD-024,9,11,volgorde,,finalized
+REV-2025-04,CHK-2025-04,CARD-014,4,5,capaciteit,,finalized
+REV-2025-04,CHK-2025-04,CARD-017,8,9,materiaal,,finalized
+REV-2025-04,CHK-2025-04,CARD-036,13,14,materiaal,,finalized
+REV-2025-04,CHK-2025-04,CARD-036,14,13,materiaal weer beschikbaar,,finalized
+REV-2025-04,CHK-2025-04,CARD-033,12,13,materiaal,,finalized
+REV-2025-04,CHK-2025-04,CARD-033,13,12,materiaal weer beschikbaar,,finalized
+REV-2025-05,CHK-2025-05,CARD-007,4,7,toegang tot werkgebied,CARD-003,finalized
+REV-2025-05,CHK-2025-05,CARD-022,9,10,materiaal,CARD-002,finalized
+REV-2025-05,CHK-2025-05,CARD-019,7,8,volgorde,CARD-012,finalized
+REV-2025-05,CHK-2025-05,CARD-017,8,10,toegang tot werkgebied,CARD-010,finalized
+REV-2025-05,CHK-2025-05,CARD-014,6,8,volgorde,,finalized
+REV-2025-05,CHK-2025-05,CARD-032,13,15,capaciteit,,finalized
+REV-2025-05,CHK-2025-05,CARD-033,13,14,toegang tot werkgebied,,finalized
+REV-2025-05,CHK-2025-05,CARD-026,11,12,materiaal,,finalized
+REV-2025-05,CHK-2025-05,CARD-026,12,11,materiaal weer beschikbaar,,finalized
+REV-2025-05,CHK-2025-05,CARD-021,10,11,materiaal,,finalized
+REV-2025-05,CHK-2025-05,CARD-021,11,10,materiaal weer beschikbaar,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-008,4,7,toegang tot werkgebied,CARD-003,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-023,10,11,materiaal,CARD-002,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-019,8,10,volgorde,CARD-013,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-030,12,14,materiaal,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-013,4,5,capaciteit,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-032,13,15,materiaal,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-017,8,9,materiaal,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-014,4,5,materiaal,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-014,5,4,materiaal weer beschikbaar,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-031,12,14,materiaal,,finalized
+REV-2025-05-V2,CHK-2025-05-V2,CARD-031,14,12,materiaal weer beschikbaar,,finalized
+REV-2025-06,CHK-2025-06,CARD-003,2,3,toegang tot werkgebied,,in_progress

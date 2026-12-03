@@ -1,0 +1,1040 @@
+import React, { useEffect, useMemo, useState } from "react";
+import type {
+  AiAdviceResponse,
+  BoardCardView,
+  CheckDetailPayload,
+  CheckSummary,
+  DependencyDetailView,
+  MoveValidationResult,
+} from "../../shared/types.ts";
+import { ApiError } from "../api/client.ts";
+import { AiAdviceCard } from "../components/AiAdviceCard.tsx";
+import { DataGrid, type DataGridColumn } from "../components/DataGrid.tsx";
+import { FluentIcon } from "../components/FluentIcon.tsx";
+import { ChipPill, SemanticPill } from "../components/SemanticPill.tsx";
+
+interface PlanningViewProps {
+  checks: CheckSummary[];
+  activeCheckId: string | null;
+  checkDetail: CheckDetailPayload | null;
+  postReview: boolean;
+  selectedCardId: string | null;
+  busy: boolean;
+  onSelectCheck: (checkId: string) => void;
+  onTogglePostReview: (postReview: boolean) => void;
+  onSelectCard: (cardId: string) => void;
+  onMoveCard: (payload: {
+    checkId: string;
+    cardId: string;
+    newShift: number;
+    reason: string;
+    relatedCardId?: string | null;
+  }) => Promise<void>;
+  onUndoMove: (checkId: string, mutationId?: number) => Promise<void>;
+  onFreezeCheck: (checkId: string) => Promise<void>;
+  onRequestAiAdvice: (
+    checkId: string,
+    cardId: string,
+    question?: string,
+  ) => Promise<AiAdviceResponse | null>;
+}
+
+const MOVE_REASONS = [
+  "volgorde",
+  "toegang tot werkgebied",
+  "materiaal",
+  "capaciteit",
+  "veiligheid",
+  "overig",
+];
+
+export const PlanningView: React.FC<PlanningViewProps> = ({
+  checks,
+  activeCheckId,
+  checkDetail,
+  postReview,
+  selectedCardId,
+  busy,
+  onSelectCheck,
+  onTogglePostReview,
+  onSelectCard,
+  onMoveCard,
+  onUndoMove,
+  onFreezeCheck,
+  onRequestAiAdvice,
+}) => {
+  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const [search, setSearch] = useState<string>("");
+  const [phaseFilter, setPhaseFilter] = useState<string>("");
+  const [workAreaFilter, setWorkAreaFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState<string>("");
+  const [shiftWindowStart, setShiftWindowStart] = useState<number>(1);
+
+  const [sortKey, setSortKey] = useState<string>("displayedShift");
+  const [sortAsc, setSortAsc] = useState<boolean>(true);
+
+  const [targetShift, setTargetShift] = useState<number>(1);
+  const [moveReason, setMoveReason] = useState<string>(MOVE_REASONS[0]);
+  const [relatedCardId, setRelatedCardId] = useState<string>("");
+  const [moveError, setMoveError] = useState<{
+    message: string;
+    validation?: MoveValidationResult;
+  } | null>(null);
+  const [moveSuccessMsg, setMoveSuccessMsg] = useState<string | null>(null);
+  const [confirmFreeze, setConfirmFreeze] = useState<boolean>(false);
+
+  const [aiQuestion, setAiQuestion] = useState<string>("");
+  const [aiAdvice, setAiAdvice] = useState<AiAdviceResponse | null>(null);
+  const [aiLoading, setAiLoading] = useState<boolean>(false);
+
+  const cards = checkDetail?.cards ?? [];
+  const dependencies = checkDetail?.dependencies ?? [];
+  const mutations = checkDetail?.mutations ?? [];
+  const isFrozen = checkDetail?.isFrozen ?? false;
+
+  const phases = useMemo(
+    () => Array.from(new Set(cards.map((c) => c.phase))).sort(),
+    [cards],
+  );
+  const workAreas = useMemo(
+    () => Array.from(new Set(cards.map((c) => c.workArea))).sort(),
+    [cards],
+  );
+
+  const filteredCards = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return cards.filter((c) => {
+      if (q) {
+        const hay = `${c.cardId} ${c.taskCode} ${c.title} ${c.workArea} ${c.phase}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (phaseFilter && c.phase !== phaseFilter) return false;
+      if (workAreaFilter && c.workArea !== workAreaFilter) return false;
+      if (statusFilter === "Ongewijzigd" && (c.isMoved || c.isReviewed)) return false;
+      if (statusFilter === "Verplaatst" && !c.isMoved) return false;
+      if (statusFilter === "Beoordeeld" && !c.isReviewed) return false;
+      if (statusFilter === "Kritiek pad" && !c.isCriticalPath) return false;
+      return true;
+    });
+  }, [cards, search, phaseFilter, workAreaFilter, statusFilter]);
+
+  const sortedCards = useMemo(() => {
+    const copy = [...filteredCards];
+    copy.sort((a, b) => {
+      const val = (c: BoardCardView): string | number => {
+        switch (sortKey) {
+          case "taskCode":
+            return c.taskCode;
+          case "title":
+            return c.title;
+          case "phase":
+            return c.phase;
+          case "workArea":
+            return c.workArea;
+          case "displayedShift":
+            return c.displayedShift;
+          case "isCriticalPath":
+            return c.isCriticalPath ? 1 : 0;
+          default:
+            return c.displayedShift;
+        }
+      };
+      const av = val(a);
+      const bv = val(b);
+      if (av < bv) return sortAsc ? -1 : 1;
+      if (av > bv) return sortAsc ? 1 : -1;
+      return a.taskCode.localeCompare(b.taskCode);
+    });
+    return copy;
+  }, [filteredCards, sortKey, sortAsc]);
+
+  const selectedCard = useMemo(
+    () =>
+      cards.find((c) => c.cardId === selectedCardId) ??
+      filteredCards[0] ??
+      cards[0] ??
+      null,
+    [cards, filteredCards, selectedCardId],
+  );
+
+  useEffect(() => {
+    if (selectedCard) {
+      setTargetShift(selectedCard.currentShift);
+      setMoveError(null);
+      setMoveSuccessMsg(null);
+      if (aiAdvice && aiAdvice.cardId !== selectedCard.cardId) {
+        setAiAdvice(null);
+      }
+    }
+  }, [selectedCard?.cardId]);
+
+  const minMaxShift = useMemo(() => {
+    if (cards.length === 0) return { min: 1, max: 12 };
+    let min = Infinity;
+    let max = -Infinity;
+    for (const c of cards) {
+      if (c.displayedShift < min) min = c.displayedShift;
+      if (c.displayedShift > max) max = c.displayedShift;
+    }
+    return { min: Math.max(1, min), max: Math.max(min, max) };
+  }, [cards]);
+
+  useEffect(() => {
+    if (shiftWindowStart < minMaxShift.min || shiftWindowStart > minMaxShift.max) {
+      setShiftWindowStart(minMaxShift.min);
+    }
+  }, [minMaxShift.min, minMaxShift.max]);
+
+  const visibleShifts = useMemo(() => {
+    const windowSize = 6;
+    const end = Math.min(minMaxShift.max, shiftWindowStart + windowSize - 1);
+    const list: number[] = [];
+    for (let s = shiftWindowStart; s <= end; s++) {
+      list.push(s);
+    }
+    return list;
+  }, [shiftWindowStart, minMaxShift.max]);
+
+  const boardWorkAreas = useMemo(() => {
+    const set = new Set(filteredCards.map((c) => c.workArea));
+    return Array.from(set).sort();
+  }, [filteredCards]);
+
+  const cardDependencies = useMemo<DependencyDetailView[]>(() => {
+    if (!selectedCard) return [];
+    const byId = new Map(cards.map((c) => [c.cardId, c]));
+    const items: DependencyDetailView[] = [];
+    for (const dep of dependencies) {
+      if (dep.successorCardId === selectedCard.cardId) {
+        const pred = byId.get(dep.predecessorCardId);
+        if (pred) {
+          const isTight = pred.displayedShift >= selectedCard.displayedShift;
+          items.push({
+            direction: "Voorganger",
+            cardId: pred.cardId,
+            taskCode: pred.taskCode,
+            title: pred.title,
+            shiftLabel: `Shift ${pred.displayedShift}`,
+            origin: dep.origin,
+            isTight,
+          });
+        }
+      } else if (dep.predecessorCardId === selectedCard.cardId) {
+        const succ = byId.get(dep.successorCardId);
+        if (succ) {
+          const isTight = succ.displayedShift <= selectedCard.displayedShift;
+          items.push({
+            direction: "Opvolger",
+            cardId: succ.cardId,
+            taskCode: succ.taskCode,
+            title: succ.title,
+            shiftLabel: `Shift ${succ.displayedShift}`,
+            origin: dep.origin,
+            isTight,
+          });
+        }
+      }
+    }
+    return items;
+  }, [selectedCard, dependencies, cards]);
+
+  const cardMutations = useMemo(() => {
+    if (!selectedCard) return [];
+    return mutations.filter((m) => m.cardId === selectedCard.cardId);
+  }, [mutations, selectedCard]);
+
+  const handleSort = (key: string) => {
+    if (sortKey === key) {
+      setSortAsc((prev) => !prev);
+    } else {
+      setSortKey(key);
+      setSortAsc(true);
+    }
+  };
+
+  const handleMoveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCheckId || !selectedCard) return;
+    setMoveError(null);
+    setMoveSuccessMsg(null);
+    try {
+      await onMoveCard({
+        checkId: activeCheckId,
+        cardId: selectedCard.cardId,
+        newShift: Number(targetShift),
+        reason: moveReason,
+        relatedCardId: relatedCardId.trim() || null,
+      });
+      setMoveSuccessMsg(
+        `${selectedCard.taskCode} verplaatst naar Shift ${targetShift}.`,
+      );
+      if (!postReview) {
+        onTogglePostReview(true);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setMoveError({
+          message: err.validation?.blockMessage ?? err.message,
+          validation: err.validation,
+        });
+      } else {
+        setMoveError({
+          message:
+            err instanceof Error ? err.message : "Verplaatsen mislukt.",
+        });
+      }
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!activeCheckId) return;
+    setMoveError(null);
+    setMoveSuccessMsg(null);
+    const latestCardMut = cardMutations[cardMutations.length - 1];
+    try {
+      await onUndoMove(activeCheckId, latestCardMut?.id);
+      setMoveSuccessMsg("Laatste mutatie ongedaan gemaakt.");
+    } catch (err) {
+      setMoveError({
+        message: err instanceof Error ? err.message : "Ongedaan maken mislukt.",
+      });
+    }
+  };
+
+  const handleFreeze = async () => {
+    if (!activeCheckId) return;
+    setMoveError(null);
+    setMoveSuccessMsg(null);
+    setConfirmFreeze(false);
+    try {
+      await onFreezeCheck(activeCheckId);
+      setMoveSuccessMsg("Leadreview afgerond: planversie is bevroren.");
+    } catch (err) {
+      setMoveError({
+        message: err instanceof Error ? err.message : "Afronden mislukt.",
+      });
+    }
+  };
+
+  const handleAskAi = async () => {
+    if (!activeCheckId || !selectedCard) return;
+    setAiLoading(true);
+    try {
+      const res = await onRequestAiAdvice(
+        activeCheckId,
+        selectedCard.cardId,
+        aiQuestion.trim() || undefined,
+      );
+      if (res) setAiAdvice(res);
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const listColumns: DataGridColumn<BoardCardView>[] = [
+    {
+      key: "taskCode",
+      label: "Code",
+      width: "105px",
+      sortable: true,
+      render: (c) => <span className="mono">{c.taskCode}</span>,
+    },
+    {
+      key: "title",
+      label: "Omschrijving",
+      sortable: true,
+      render: (c) => c.title,
+    },
+    {
+      key: "phase",
+      label: "Fase",
+      width: "96px",
+      sortable: true,
+      render: (c) => c.phase,
+    },
+    {
+      key: "workArea",
+      label: "Werkgebied",
+      width: "115px",
+      sortable: true,
+      render: (c) => c.workArea,
+    },
+    {
+      key: "displayedShift",
+      label: "Shift",
+      width: "64px",
+      align: "right",
+      sortable: true,
+      render: (c) => (
+        <span className="mono" style={{ fontWeight: 650 }}>
+          S{c.displayedShift}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      width: "110px",
+      render: (c) =>
+        c.isMoved ? (
+          <SemanticPill tone="warning">
+            S{c.plannedShift} → S{c.currentShift}
+          </SemanticPill>
+        ) : c.isReviewed ? (
+          <SemanticPill tone="teal">Beoordeeld</SemanticPill>
+        ) : (
+          <SemanticPill tone="neutral">Ongewijzigd</SemanticPill>
+        ),
+    },
+    {
+      key: "isCriticalPath",
+      label: "Kritiek",
+      width: "76px",
+      sortable: true,
+      render: (c) =>
+        c.isCriticalPath ? (
+          <SemanticPill tone="danger">Kritiek</SemanticPill>
+        ) : (
+          <span className="muted-text">-</span>
+        ),
+    },
+  ];
+
+  const activeFilterChips: { label: string; clear: () => void }[] = [];
+  if (search.trim()) {
+    activeFilterChips.push({
+      label: `Zoek: "${search.trim()}"`,
+      clear: () => setSearch(""),
+    });
+  }
+  if (phaseFilter) {
+    activeFilterChips.push({
+      label: `Fase: ${phaseFilter}`,
+      clear: () => setPhaseFilter(""),
+    });
+  }
+  if (workAreaFilter) {
+    activeFilterChips.push({
+      label: `Werkgebied: ${workAreaFilter}`,
+      clear: () => setWorkAreaFilter(""),
+    });
+  }
+  if (statusFilter) {
+    activeFilterChips.push({
+      label: `Status: ${statusFilter}`,
+      clear: () => setStatusFilter(""),
+    });
+  }
+
+  return (
+    <div className="split-view-col">
+      {/* Top Toolbar Card */}
+      <div className="section-card">
+        <div
+          className="row-gap-6"
+          style={{ justifyContent: "space-between", alignItems: "center" }}
+        >
+          <div className="row-gap-6">
+            <select
+              className="select"
+              aria-label="Check selecteren"
+              value={activeCheckId ?? ""}
+              onChange={(e) => onSelectCheck(e.target.value)}
+              style={{ maxWidth: 270 }}
+            >
+              {checks.length === 0 && <option value="">Geen checks geladen</option>}
+              {checks.map((c) => (
+                <option key={c.checkId} value={c.checkId}>
+                  {c.checkId} — {c.checkName}
+                </option>
+              ))}
+            </select>
+
+            {/* Snapshot Toggle: Oorspronkelijk / Na leadreview */}
+            <div className="segmented" role="group" aria-label="Planversie">
+              <button
+                type="button"
+                className={`segmented-btn${!postReview ? " is-active" : ""}`}
+                onClick={() => onTogglePostReview(false)}
+              >
+                Oorspronkelijk
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn${postReview ? " is-active" : ""}`}
+                onClick={() => onTogglePostReview(true)}
+              >
+                Na leadreview
+              </button>
+            </div>
+
+            {/* View Toggle: Bordweergave / Lijstweergave */}
+            <div className="segmented" role="group" aria-label="Weergave">
+              <button
+                type="button"
+                className={`segmented-btn${viewMode === "board" ? " is-active" : ""}`}
+                onClick={() => setViewMode("board")}
+              >
+                <FluentIcon name="board" size={13} />
+                <span>Bordweergave</span>
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn${viewMode === "list" ? " is-active" : ""}`}
+                onClick={() => setViewMode("list")}
+              >
+                <FluentIcon name="list" size={13} />
+                <span>Lijstweergave</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="row-gap-6">
+            {checkDetail && (
+              <SemanticPill tone={isFrozen ? "success" : "teal"} dot>
+                {isFrozen ? "Review afgerond (Bevroren)" : "Actief voor leadreview"}
+              </SemanticPill>
+            )}
+            <span className="muted-text" style={{ fontSize: 12 }}>
+              {filteredCards.length} / {cards.length} kaarten
+            </span>
+          </div>
+        </div>
+
+        {/* Filter & Search Bar */}
+        <div className="row-gap-6">
+          <div style={{ position: "relative", flex: 1, minWidth: 180 }}>
+            <input
+              type="text"
+              className="input"
+              style={{ width: "100%", paddingLeft: 28 }}
+              placeholder="Zoek op code, titel, fase of werkgebied..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <span
+              style={{
+                position: "absolute",
+                left: 8,
+                top: "50%",
+                transform: "translateY(-50%)",
+                pointerEvents: "none",
+                display: "flex",
+              }}
+            >
+              <FluentIcon name="search" size={13} tint="muted" />
+            </span>
+          </div>
+
+          <select
+            className="select"
+            aria-label="Filter op fase"
+            value={phaseFilter}
+            onChange={(e) => setPhaseFilter(e.target.value)}
+          >
+            <option value="">Alle fasen</option>
+            {phases.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            aria-label="Filter op werkgebied"
+            value={workAreaFilter}
+            onChange={(e) => setWorkAreaFilter(e.target.value)}
+          >
+            <option value="">Alle werkgebieden</option>
+            {workAreas.map((w) => (
+              <option key={w} value={w}>
+                {w}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            aria-label="Filter op status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">Alle statussen</option>
+            <option value="Ongewijzigd">Ongewijzigd</option>
+            <option value="Verplaatst">Verplaatst</option>
+            <option value="Beoordeeld">Beoordeeld</option>
+            <option value="Kritiek pad">Kritiek pad</option>
+          </select>
+
+          {activeFilterChips.map((chip) => (
+            <ChipPill key={chip.label} label={chip.label} onRemove={chip.clear} />
+          ))}
+        </div>
+      </div>
+
+      {/* Main Split: Board/List Pane + Inspector Card */}
+      <div className="split-view" style={{ flex: 1 }}>
+        {/* Left/Center: Board or List */}
+        <div className="section-card" style={{ flex: 1 }}>
+          {viewMode === "board" ? (
+            <>
+              <div className="section-card-header">
+                <h3 className="section-title">
+                  <span>Planbord (Werkgebied × Shift)</span>
+                </h3>
+                <div className="row-gap-6">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={shiftWindowStart <= minMaxShift.min}
+                    onClick={() =>
+                      setShiftWindowStart((s) => Math.max(minMaxShift.min, s - 6))
+                    }
+                  >
+                    <FluentIcon name="arrow-left" size={13} />
+                    <span>Vorige</span>
+                  </button>
+                  <span className="mono" style={{ fontSize: 12 }}>
+                    Shifts {visibleShifts[0] ?? 1}–
+                    {visibleShifts[visibleShifts.length - 1] ?? 1} (van{" "}
+                    {minMaxShift.max})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={
+                      (visibleShifts[visibleShifts.length - 1] ?? 0) >= minMaxShift.max
+                    }
+                    onClick={() =>
+                      setShiftWindowStart((s) =>
+                        Math.min(minMaxShift.max, s + 6),
+                      )
+                    }
+                  >
+                    <span>Volgende</span>
+                    <FluentIcon name="arrow-right" size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="board-matrix-wrap">
+                {boardWorkAreas.length === 0 ? (
+                  <div style={{ padding: 20, color: "var(--muted)" }}>
+                    Geen taakkaarten gevonden voor deze filters. Laad eerst de demo of
+                    pas filters aan.
+                  </div>
+                ) : (
+                  <table className="board-matrix">
+                    <thead>
+                      <tr>
+                        <th className="board-area-cell">Werkgebied</th>
+                        {visibleShifts.map((shift) => (
+                          <th key={shift}>Shift {shift}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {boardWorkAreas.map((area) => (
+                        <tr key={area}>
+                          <td className="board-area-cell">{area}</td>
+                          {visibleShifts.map((shift) => {
+                            const cellCards = filteredCards.filter(
+                              (c) =>
+                                c.workArea === area && c.displayedShift === shift,
+                            );
+                            return (
+                              <td key={shift}>
+                                {cellCards.map((card) => {
+                                  const isSel =
+                                    selectedCard?.cardId === card.cardId;
+                                  return (
+                                    <div
+                                      key={card.cardId}
+                                      className={`board-card-tile${
+                                        isSel ? " is-selected" : ""
+                                      }${
+                                        card.isCriticalPath ? " is-critical" : ""
+                                      }${card.isMoved ? " is-moved" : ""}`}
+                                      onClick={() => onSelectCard(card.cardId)}
+                                      role="button"
+                                      tabIndex={0}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter" || e.key === " ") {
+                                          e.preventDefault();
+                                          onSelectCard(card.cardId);
+                                        }
+                                      }}
+                                    >
+                                      <div className="board-card-code">
+                                        <span>{card.taskCode}</span>
+                                        {card.isMoved && (
+                                          <span>
+                                            S{card.plannedShift}→S{card.currentShift}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="board-card-title">
+                                        {card.title}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </>
+          ) : (
+            <DataGrid
+              rows={sortedCards}
+              columns={listColumns}
+              rowKey={(c) => c.cardId}
+              selectedKey={selectedCard?.cardId ?? null}
+              onSelect={(c) => onSelectCard(c.cardId)}
+              sortKey={sortKey}
+              sortAsc={sortAsc}
+              onSortChange={handleSort}
+              emptyText="Geen taakkaarten gevonden voor deze selectie."
+            />
+          )}
+        </div>
+
+        {/* Right Detail Inspector Card */}
+        <div
+          className="section-card"
+          style={{ width: 385, minWidth: 320, flexShrink: 0 }}
+        >
+          <div className="section-card-header">
+            <h3 className="section-title">
+              <FluentIcon name="notes" size={14} tint="teal" />
+              <span>Kaartinspector &amp; Leadreview</span>
+            </h3>
+            {activeCheckId && !isFrozen && (
+              <button
+                type="button"
+                className="btn btn-teal btn-sm"
+                disabled={busy}
+                onClick={() => setConfirmFreeze((prev) => !prev)}
+              >
+                <FluentIcon name="lock" size={12} tint="teal" />
+                <span>Rond review af</span>
+              </button>
+            )}
+          </div>
+
+          {confirmFreeze && !isFrozen && (
+            <div className="banner banner-warning" style={{ flexDirection: "column" }}>
+              <div>
+                <strong>Review definitief afronden?</strong> Na bevriezen worden
+                verplaatsingen en undo voor deze check geblokkeerd.
+              </div>
+              <div className="row-gap-6">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy}
+                  onClick={() => void handleFreeze()}
+                >
+                  Bevestig afronden
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setConfirmFreeze(false)}
+                >
+                  Annuleren
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="scroll-area col-gap-7" style={{ gap: 8 }}>
+            {!selectedCard ? (
+              <div className="readonly-box muted-text">
+                Selecteer een taakkaart op het bord of in de lijst om afhankelijkheden,
+                mutaties, verplaatsing en ChatGPT-advies te bekijken.
+              </div>
+            ) : (
+              <>
+                {/* Selected Card Overview */}
+                <div className="readonly-box col-gap-7" style={{ gap: 5 }}>
+                  <div className="row-gap-6" style={{ justifyContent: "space-between" }}>
+                    <span className="mono" style={{ fontWeight: 700 }}>
+                      {selectedCard.taskCode} ({selectedCard.cardId})
+                    </span>
+                    <div className="row-gap-6">
+                      {selectedCard.isCriticalPath && (
+                        <SemanticPill tone="danger">Kritiek pad</SemanticPill>
+                      )}
+                      {selectedCard.isMoved && (
+                        <SemanticPill tone="warning">
+                          Verplaatst (S{selectedCard.plannedShift}→S
+                          {selectedCard.currentShift})
+                        </SemanticPill>
+                      )}
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: 13.5 }}>{selectedCard.title}</strong>
+                  <div className="kv-grid">
+                    <span className="kv-label">Fase / Gebied</span>
+                    <span>
+                      {selectedCard.phase} · {selectedCard.workArea}
+                    </span>
+                    <span className="kv-label">Gepland / Huidig</span>
+                    <span className="mono">
+                      Shift {selectedCard.plannedShift} → Shift{" "}
+                      {selectedCard.currentShift} ({selectedCard.durationShifts} shift)
+                    </span>
+                    <span className="kv-label">Tijdvenster</span>
+                    <span className="mono">
+                      {selectedCard.startLabel} – {selectedCard.endLabel}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Move to Shift Form */}
+                <form
+                  onSubmit={(e) => void handleMoveSubmit(e)}
+                  className="guide-card"
+                  style={{ gap: 7 }}
+                >
+                  <div className="row-gap-6" style={{ justifyContent: "space-between" }}>
+                    <strong style={{ fontSize: 13 }}>Verplaats naar shift</strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={busy || isFrozen || mutations.length === 0}
+                      onClick={() => void handleUndo()}
+                      title="Draai de laatste mutatie terug"
+                    >
+                      <FluentIcon name="undo" size={12} />
+                      <span>Ongedaan maken</span>
+                    </button>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "92px 1fr",
+                      gap: 7,
+                    }}
+                  >
+                    <div>
+                      <label className="field-label" htmlFor="target-shift-input">
+                        Nieuwe shift
+                      </label>
+                      <input
+                        id="target-shift-input"
+                        type="number"
+                        min={1}
+                        max={60}
+                        className="input"
+                        style={{ width: "100%" }}
+                        disabled={isFrozen || busy}
+                        value={targetShift}
+                        onChange={(e) => setTargetShift(Number(e.target.value))}
+                      />
+                    </div>
+                    <div>
+                      <label className="field-label" htmlFor="move-reason-select">
+                        Reden
+                      </label>
+                      <select
+                        id="move-reason-select"
+                        className="select"
+                        style={{ width: "100%" }}
+                        disabled={isFrozen || busy}
+                        value={moveReason}
+                        onChange={(e) => setMoveReason(e.target.value)}
+                      >
+                        {MOVE_REASONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="field-label" htmlFor="related-card-input">
+                      Gerelateerde kaart-ID (optioneel)
+                    </label>
+                    <input
+                      id="related-card-input"
+                      type="text"
+                      className="input mono"
+                      style={{ width: "100%" }}
+                      placeholder="bijv. CARD-003"
+                      disabled={isFrozen || busy}
+                      value={relatedCardId}
+                      onChange={(e) => setRelatedCardId(e.target.value)}
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={busy || isFrozen}
+                  >
+                    Verplaats naar shift {targetShift}
+                  </button>
+
+                  {moveError && (
+                    <div className="banner banner-danger">
+                      <FluentIcon name="warning" size={14} tint="danger" />
+                      <div>
+                        <strong>Verplaatsing geblokkeerd:</strong> {moveError.message}
+                        {moveError.validation?.warningMessage && (
+                          <div style={{ marginTop: 2 }}>
+                            {moveError.validation.warningMessage}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {moveSuccessMsg && (
+                    <div className="banner banner-success">
+                      <FluentIcon name="check" size={14} tint="success" />
+                      <span>{moveSuccessMsg}</span>
+                    </div>
+                  )}
+                </form>
+
+                {/* ChatGPT Advice Box */}
+                <div className="guide-card" style={{ gap: 7 }}>
+                  <strong style={{ fontSize: 13 }}>
+                    ChatGPT-advies voor {selectedCard.taskCode}
+                  </strong>
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Optionele vraag (bijv. risico bij verplaatsen?)"
+                    value={aiQuestion}
+                    onChange={(e) => setAiQuestion(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    disabled={busy || aiLoading || !activeCheckId}
+                    onClick={() => void handleAskAi()}
+                  >
+                    <FluentIcon name="sparkle" size={14} tint="accent" />
+                    <span>
+                      {aiLoading ? "ChatGPT-advies ophalen..." : "Vraag ChatGPT-advies"}
+                    </span>
+                  </button>
+                  {aiAdvice && aiAdvice.cardId === selectedCard.cardId && (
+                    <AiAdviceCard advice={aiAdvice} />
+                  )}
+                </div>
+
+                {/* Dependencies List */}
+                <div className="guide-card" style={{ gap: 5 }}>
+                  <strong style={{ fontSize: 13 }}>
+                    Voorgangers &amp; Opvolgers ({cardDependencies.length})
+                  </strong>
+                  {cardDependencies.length === 0 ? (
+                    <span className="muted-text" style={{ fontSize: 12 }}>
+                      Geen directe afhankelijkheden voor deze taakkaart.
+                    </span>
+                  ) : (
+                    cardDependencies.map((dep) => (
+                      <div
+                        key={`${dep.direction}-${dep.cardId}`}
+                        className="readonly-box"
+                        style={{
+                          padding: "5px 8px",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: 6,
+                          cursor: "pointer",
+                        }}
+                        onClick={() => onSelectCard(dep.cardId)}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div className="row-gap-6">
+                            <SemanticPill
+                              tone={
+                                dep.direction === "Voorganger" ? "drive" : "imported"
+                              }
+                            >
+                              {dep.direction}
+                            </SemanticPill>
+                            <span className="mono" style={{ fontWeight: 650 }}>
+                              {dep.taskCode}
+                            </span>
+                            {dep.isTight && (
+                              <SemanticPill tone="danger">Krap</SemanticPill>
+                            )}
+                          </div>
+                          <div
+                            className="muted-text"
+                            style={{
+                              fontSize: 11.5,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              marginTop: 2,
+                            }}
+                          >
+                            {dep.title}
+                          </div>
+                        </div>
+                        <span className="mono" style={{ fontSize: 11.5 }}>
+                          {dep.shiftLabel}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Mutation History */}
+                <div className="guide-card" style={{ gap: 5 }}>
+                  <strong style={{ fontSize: 13 }}>
+                    Mutatiehistorie kaart ({cardMutations.length})
+                  </strong>
+                  {cardMutations.length === 0 ? (
+                    <span className="muted-text" style={{ fontSize: 12 }}>
+                      Nog geen leadreview-mutaties op deze kaart.
+                    </span>
+                  ) : (
+                    cardMutations.map((m) => (
+                      <div
+                        key={m.id}
+                        className="readonly-box"
+                        style={{ padding: "5px 8px", fontSize: 12 }}
+                      >
+                        <div className="row-gap-6" style={{ justifyContent: "space-between" }}>
+                          <span className="mono" style={{ fontWeight: 650 }}>
+                            Shift {m.oldShift} → Shift {m.newShift}
+                          </span>
+                          <SemanticPill tone="teal">{m.status}</SemanticPill>
+                        </div>
+                        <div>
+                          Reden: {m.reason}
+                          {m.relatedCardId ? ` (ref: ${m.relatedCardId})` : ""}
+                        </div>
+                        <div className="muted-text mono" style={{ fontSize: 11 }}>
+                          {m.createdAt.slice(0, 19).replace("T", " ")}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
