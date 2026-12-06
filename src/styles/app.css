@@ -739,6 +739,29 @@ body,
   border-bottom: 1px solid transparent;
 }
 
+.critical-chain {
+  flex: 0 1 auto;
+  max-height: 240px;
+  min-width: 0;
+}
+
+.critical-chain .data-grid {
+  min-width: 690px;
+  table-layout: auto;
+}
+
+.critical-chain .data-grid tbody tr {
+  cursor: default;
+}
+
+.critical-chain .data-grid tbody tr.is-model-moved {
+  background: rgba(139, 92, 246, 0.08);
+}
+
+.critical-chain .data-grid td {
+  padding: 4px 8px;
+}
+
 /* --- Board Matrix (Work Area x Shift) --- */
 .board-matrix-wrap {
   flex: 1;

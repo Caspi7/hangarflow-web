@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { computeCriticalPath } from "../../shared/criticalPath.ts";
 import {
   DISCIPLINE_BOARDS,
   type AiAdviceResponse,
@@ -54,6 +55,7 @@ const MOVE_REASONS = [
   "veiligheid",
   "overig",
 ];
+const SHIFT_WINDOW_SIZE = 15; // 5 dagen x 3 shifts
 
 export const PlanningView: React.FC<PlanningViewProps> = ({
   checks,
@@ -96,6 +98,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   const [moveSuccessMsg, setMoveSuccessMsg] = useState<string | null>(null);
   const [modelBannerMsg, setModelBannerMsg] = useState<string | null>(null);
   const [showModelSummary, setShowModelSummary] = useState<boolean>(false);
+  const [showCriticalChain, setShowCriticalChain] = useState(false);
   const [confirmFreeze, setConfirmFreeze] = useState<boolean>(false);
 
   const [aiQuestion, setAiQuestion] = useState<string>("");
@@ -110,13 +113,22 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     () => new Set(mutations.filter((m) => m.status === "model_applied").map((m) => m.cardId)),
     [mutations],
   );
+  const cpm = useMemo(
+    () => computeCriticalPath(cards, dependencies, modelMovedCardIds),
+    [cards, dependencies, modelMovedCardIds],
+  );
+  const isCriticalCard = useCallback(
+    (card: BoardCardView) =>
+      (cpm.ok ? cpm.byCardId[card.cardId]?.isCritical : card.isCriticalPath) ?? card.isCriticalPath,
+    [cpm],
+  );
+  const cardsById = useMemo(() => new Map(cards.map((card) => [card.cardId, card])), [cards]);
 
   const modelAdjustmentsList = useMemo(() => {
-    const byCard = new Map(cards.map((c) => [c.cardId, c]));
     return mutations
       .filter((m) => m.status === "model_applied")
       .map((m) => {
-        const card = byCard.get(m.cardId);
+        const card = cardsById.get(m.cardId);
         return {
           id: m.id,
           cardId: m.cardId,
@@ -130,7 +142,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
         };
       })
       .sort((a, b) => a.newShift - b.newShift || a.discipline.localeCompare(b.discipline));
-  }, [mutations, cards]);
+  }, [mutations, cardsById]);
 
   const modelCountsByDiscipline = useMemo(() => {
     const counts = new Map<string, number>();
@@ -140,16 +152,16 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     return counts;
   }, [modelAdjustmentsList]);
 
-  const jumpToModelCard = (item: (typeof modelAdjustmentsList)[number]) => {
-    const targetWindowStart = Math.floor((item.newShift - 1) / 15) * 15 + 1;
+  const jumpToBoardCard = (cardId: string, discipline: string, shift: number) => {
+    const targetWindowStart = Math.floor((shift - 1) / SHIFT_WINDOW_SIZE) * SHIFT_WINDOW_SIZE + 1;
     setShiftWindowStart(Math.max(1, targetWindowStart));
     setExpandedCells((prev) => {
       const next = new Set(prev);
-      next.add(`${item.discipline}::${item.newShift}`);
+      next.add(`${discipline}::${shift}`);
       return next;
     });
     setViewMode("board");
-    onSelectCard(item.cardId);
+    onSelectCard(cardId);
   };
 
   const phases = useMemo(
@@ -177,10 +189,23 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       if (statusFilter === "Verplaatst" && !c.isMoved) return false;
       if (statusFilter === "Model verplaatst" && !modelMovedCardIds.has(c.cardId)) return false;
       if (statusFilter === "Beoordeeld" && !c.isReviewed) return false;
-      if (statusFilter === "Kritiek pad" && !c.isCriticalPath) return false;
+      if (statusFilter === "Kritiek pad" && !isCriticalCard(c)) return false;
       return true;
     });
-  }, [cards, search, disciplineFilter, phaseFilter, workAreaFilter, taskTypeFilter, materialFilter, statusFilter, modelMovedCardIds]);
+  }, [cards, search, disciplineFilter, phaseFilter, workAreaFilter, taskTypeFilter, materialFilter, statusFilter, modelMovedCardIds, isCriticalCard]);
+
+  const jumpToCriticalCard = (card: BoardCardView) => {
+    if (!filteredCards.includes(card)) {
+      setSearch("");
+      setDisciplineFilter("");
+      setPhaseFilter("");
+      setWorkAreaFilter("");
+      setTaskTypeFilter("");
+      setMaterialFilter("");
+      setStatusFilter("");
+    }
+    jumpToBoardCard(card.cardId, card.discipline, card.displayedShift);
+  };
 
   const sortedCards = useMemo(() => {
     const copy = [...filteredCards];
@@ -198,7 +223,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
           case "displayedShift":
             return c.displayedShift;
           case "isCriticalPath":
-            return c.isCriticalPath ? 1 : 0;
+            return Number(isCriticalCard(c));
           default:
             return c.displayedShift;
         }
@@ -210,7 +235,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       return a.taskCode.localeCompare(b.taskCode);
     });
     return copy;
-  }, [filteredCards, sortKey, sortAsc]);
+  }, [filteredCards, sortKey, sortAsc, isCriticalCard]);
 
   const selectedCard = useMemo(
     () =>
@@ -220,6 +245,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       null,
     [cards, filteredCards, selectedCardId],
   );
+  const metric = cpm.ok && selectedCard ? cpm.byCardId[selectedCard.cardId] : undefined;
 
   useEffect(() => {
     if (selectedCard) {
@@ -249,7 +275,6 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     }
   }, [minMaxShift.min, minMaxShift.max]);
 
-  const SHIFT_WINDOW_SIZE = 15; // 5 dagen x 3 shifts
   const SHIFT_CAPACITY_HOURS = 48; // ~6 monteurs x 8u per bord/shift
 
   const visibleShifts = useMemo(() => {
@@ -279,13 +304,14 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
         const aModel = modelMovedCardIds.has(a.cardId) ? 1 : 0;
         const bModel = modelMovedCardIds.has(b.cardId) ? 1 : 0;
         if (aModel !== bModel) return bModel - aModel;
-        if (a.isCriticalPath !== b.isCriticalPath) return Number(b.isCriticalPath) - Number(a.isCriticalPath);
+        const criticalOrder = Number(isCriticalCard(b)) - Number(isCriticalCard(a));
+        if (criticalOrder !== 0) return criticalOrder;
         if (a.taskType !== b.taskType) return a.taskType === "Non-Routine" ? -1 : 1;
         return a.taskCode.localeCompare(b.taskCode);
       });
     }
     return map;
-  }, [filteredCards, modelMovedCardIds]);
+  }, [filteredCards, modelMovedCardIds, isCriticalCard]);
 
   const dayRanges = useMemo(() => {
     const totalDays = Math.max(1, Math.ceil(minMaxShift.max / 3));
@@ -488,7 +514,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       width: "76px",
       sortable: true,
       render: (c) =>
-        c.isCriticalPath ? (
+        isCriticalCard(c) ? (
           <SemanticPill tone="danger">Kritiek</SemanticPill>
         ) : (
           <span className="muted-text">-</span>
@@ -546,9 +572,9 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       <div className="section-card">
         <div
           className="row-gap-6"
-          style={{ justifyContent: "space-between", alignItems: "center" }}
+          style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}
         >
-          <div className="row-gap-6">
+          <div className="row-gap-6" style={{ flexWrap: "wrap" }}>
             <select
               className="select"
               aria-label="Check selecteren"
@@ -611,6 +637,16 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               <span>Pas model toe op planning</span>
             </button>
 
+            <button
+              type="button"
+              className={`btn btn-sm${showCriticalChain ? " btn-teal" : ""}`}
+              aria-expanded={showCriticalChain}
+              onClick={() => setShowCriticalChain((visible) => !visible)}
+            >
+              <FluentIcon name="warning" size={13} />
+              <span>Kritieke pad keten ({cpm.criticalCount})</span>
+            </button>
+
             {modelMovedCardIds.size > 0 && (
               <button
                 type="button"
@@ -628,11 +664,24 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             )}
           </div>
 
-          <div className="row-gap-6">
+          <div className="row-gap-6" style={{ flexWrap: "wrap" }}>
             {checkDetail && (
-              <SemanticPill tone={isFrozen ? "success" : "teal"} dot>
-                {isFrozen ? "Planning vastgezet (Bevroren)" : "Standaardplanning"}
-              </SemanticPill>
+              <>
+                <SemanticPill tone={isFrozen ? "success" : "teal"} dot>
+                  {isFrozen ? "Planning vastgezet (Bevroren)" : "Standaardplanning"}
+                </SemanticPill>
+                {!cpm.ok ? (
+                  <SemanticPill tone="danger">CPM-fout: cyclus</SemanticPill>
+                ) : cpm.deliveryDeviationShifts <= 0 ? (
+                  <SemanticPill tone="success">
+                    {`Op koers · Oplevering S${cpm.expectedDeliveryShift}`}
+                  </SemanticPill>
+                ) : (
+                  <SemanticPill tone="danger">
+                    {`Risico: +${cpm.deliveryDeviationShifts}s (+${cpm.deliveryDeviationHours}u) → S${cpm.expectedDeliveryShift}${cpm.modelImpactedCriticalCount > 0 ? ` · ${cpm.modelImpactedCriticalCount} door model` : ""}`}
+                  </SemanticPill>
+                )}
+              </>
             )}
             <span className="muted-text" style={{ fontSize: 12 }}>
               {filteredCards.length} / {cards.length} kaarten
@@ -737,7 +786,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                             type="button"
                             className="btn btn-sm"
                             style={{ padding: "2px 8px", fontSize: 11 }}
-                            onClick={() => jumpToModelCard(item)}
+                            onClick={() => jumpToBoardCard(item.cardId, item.discipline, item.newShift)}
                           >
                             Spring naar kaart
                           </button>
@@ -748,6 +797,58 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {showCriticalChain && (
+          <div className="data-grid-wrap critical-chain" role="region" aria-label="Kritieke pad keten" tabIndex={0}>
+            <table className="data-grid" aria-label="Kritieke pad keten">
+              <thead>
+                <tr>
+                  <th scope="col">Code</th>
+                  <th scope="col">Discipline</th>
+                  <th scope="col">Fase</th>
+                  <th scope="col">ES–EF</th>
+                  <th scope="col">Model</th>
+                  <th scope="col">Speling</th>
+                  <th scope="col" className="align-right">Actie</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cpm.criticalChain.map((m) => {
+                  const card = cardsById.get(m.cardId);
+                  if (!card) return null;
+                  return (
+                    <tr key={m.cardId} className={m.isModelMoved ? "is-model-moved" : undefined}>
+                      <td className="mono">{card.taskCode}</td>
+                      <td>{card.discipline}</td>
+                      <td>{card.phase}</td>
+                      <td className="mono">S{m.earliestStartShift}–S{m.earliestFinishShift}</td>
+                      <td>
+                        {m.isModelMoved && (
+                          <SemanticPill tone="imported">
+                            Model: S{card.plannedShift}→S{card.currentShift}
+                          </SemanticPill>
+                        )}
+                      </td>
+                      <td className="mono">{m.slackShifts}s ({m.slackHours}u)</td>
+                      <td className="align-right">
+                        <button type="button" className="btn btn-sm" onClick={() => jumpToCriticalCard(card)}>
+                          Spring naar kaart
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {cpm.criticalCount === 0 && (
+                  <tr>
+                    <td colSpan={7} className="muted-text">
+                      {cpm.ok ? "Geen kaarten in het kritieke pad." : "Kritieke pad keten niet beschikbaar door een cyclus."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
         )}
 
@@ -990,13 +1091,14 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                 {visibleCellCards.map((card) => {
                                   const isSel = selectedCard?.cardId === card.cardId;
                                   const isModelMoved = modelMovedCardIds.has(card.cardId);
+                                  const isCritical = isCriticalCard(card);
                                   return (
                                     <div
                                       key={card.cardId}
                                       className={`board-card-tile${
                                         isSel ? " is-selected" : ""
                                       }${
-                                        card.isCriticalPath ? " is-critical" : ""
+                                        isCritical ? " is-critical" : ""
                                       }${
                                         isModelMoved
                                           ? " is-model-moved"
@@ -1021,10 +1123,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                       <div className="board-card-title">
                                         {card.title}
                                       </div>
-                                      {(card.taskType === "Non-Routine" || card.materialStatus === "Tekort" || card.isMoved) && (
+                                      {(card.taskType === "Non-Routine" || card.materialStatus === "Tekort" || card.isMoved || (isCritical && isModelMoved)) && (
                                         <div className="board-card-badges">
                                           {card.taskType === "Non-Routine" && <span className="mini-tag is-nrc">NRC</span>}
                                           {card.materialStatus === "Tekort" && <span className="mini-tag is-mat">Tekort</span>}
+                                          {isCritical && isModelMoved && <span className="mini-tag is-shift">Kritiek · Model</span>}
                                           {card.isMoved && (
                                             <span className="mini-tag is-shift">
                                               {isModelMoved ? "Model " : ""}S{card.plannedShift}→S{card.currentShift}
@@ -1149,7 +1252,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                       {selectedCard.taskCode} ({selectedCard.cardId})
                     </span>
                     <div className="row-gap-6">
-                      {selectedCard.isCriticalPath && (
+                      {isCriticalCard(selectedCard) && (
                         <SemanticPill tone="danger">Kritiek pad</SemanticPill>
                       )}
                       {selectedCard.isMoved && (
@@ -1189,6 +1292,16 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                     <span className="mono">
                       {selectedCard.startLabel} – {selectedCard.endLabel}
                     </span>
+                    {metric && (
+                      <>
+                        <span className="kv-label">Speling (CPM)</span>
+                        {metric.isCritical ? (
+                          <span style={{ color: "var(--danger)" }}>0 shifts (Kritiek pad)</span>
+                        ) : (
+                          <span>+{metric.slackShifts} shifts (+{metric.slackHours}u)</span>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 

@@ -118,6 +118,79 @@ const DISCIPLINES = [
   },
 ] as const;
 
+type BackboneTask = readonly [
+  discipline: (typeof DISCIPLINES)[number]["name"],
+  areaIndex: number,
+  durationShifts: number,
+  title: string,
+];
+
+const BACKBONE_PHASES: Array<{ phase: string; powerState: string; tasks: BackboneTask[] }> = [
+  { phase: "Inkomend", powerState: "Power-Off", tasks: [
+    ["Langs", 0, 1, "Vliegtuig innemen, positioneren en op blokken zetten"],
+    ["Elektro", 0, 1, "Grondstroom ontkoppelen en werkzones elektrisch veiligstellen"],
+    ["Dwars", 2, 1, "Hydraulische druk aflaten en landingsgestel borgen"],
+    ["Cabine", 1, 2, "Stoelrijen en vloerpanelen boven het inspectiegebied uitbouwen"],
+    ["Langs", 2, 2, "Vrachtruimbekleding en toegangspanelen verwijderen"],
+    ["Metaal", 1, 1, "Vleugelwortel reinigen en coating rond inspectiepunten verwijderen"],
+  ] },
+  { phase: "Inspectie", powerState: "Power-Off", tasks: [
+    ["Langs", 2, 1, "Vrachtruimspanten en vloerliggers visueel inspecteren"],
+    ["Cabine", 1, 1, "Corrosie aan stoelrails en vloeraansluitingen in kaart brengen"],
+    ["Metaal", 0, 2, "Rompbeplating ultrasoon meten en corrosiegrenzen vastleggen"],
+    ["Dwars", 0, 2, "Vleugelwortelverbinding en linker flaptracks inspecteren"],
+    ["Metaal", 1, 2, "Bevestigingsgaten bij de vleugelwortel met wervelstroom inspecteren"],
+    ["Elektro", 2, 2, "Bekabeling in de geopende vleugelwortel op schavielen inspecteren"],
+    ["Cockpit", 2, 1, "Avionica-aansluitingen op vocht en losse pennen controleren"],
+    ["Metaal", 1, 1, "Meetresultaten met herstelgrenzen vergelijken en werkpakket vrijgeven"],
+  ] },
+  { phase: "Herstel", powerState: "Power-Off", tasks: [
+    ["Metaal", 0, 2, "Aangetaste rompbeplating uitslijpen en resterende dikte meten"],
+    ["Langs", 2, 2, "Aangetaste vloerligger verwijderen en aansluitvlakken voorbereiden"],
+    ["Metaal", 0, 2, "Reparatieplaat passen, boren en vastklinken"],
+    ["Metaal", 1, 2, "Beschadigde bevestigingen aan de vleugelwortel vervangen"],
+    ["Dwars", 0, 2, "Hydrauliekleiding bij de vleugelwortel vervangen en ondersteunen"],
+    ["Elektro", 2, 2, "Beschadigde kabelsectie vervangen en continuïteit meten"],
+    ["Cabine", 1, 2, "Vloerligger en stoelrails monteren en uitlijnen"],
+    ["Cockpit", 2, 1, "Avionica-connector herbedraden en penbezetting controleren"],
+    ["Metaal", 0, 1, "Constructieherstel onafhankelijk inspecteren en aftekenen"],
+  ] },
+  { phase: "Modificatie", powerState: "Power-Off", tasks: [
+    ["Metaal", 1, 2, "Versterkingsbeugels uit het servicebulletin bij de vleugelwortel monteren"],
+    ["Elektro", 2, 2, "Kabelklemmen verplaatsen en bedrading langs de versterking omleggen"],
+    ["Langs", 0, 2, "Herstelde constructie afdichten en uitharding controleren"],
+    ["Elektro", 2, 1, "Aardverbindingen en isolatieweerstand na modificatie meten"],
+    ["Dwars", 0, 1, "Afstand tussen kabelboom, hydrauliekleiding en bewegende delen controleren"],
+  ] },
+  { phase: "Systemen & Test", powerState: "Power-On", tasks: [
+    ["Elektro", 0, 1, "Grondstroom aansluiten en elektrische busovername testen"],
+    ["Dwars", 0, 2, "Hydrauliekcircuit op druk brengen en op lekkage testen"],
+    ["Dwars", 2, 2, "Landingsgestel intrekken en flapfuncties onder hydraulische druk testen"],
+    ["Cockpit", 0, 1, "Standmeldingen en waarschuwingen voor landingsgestel en flaps testen"],
+    ["Cabine", 1, 1, "Noodverlichting en omroepinstallatie functioneel testen"],
+    ["Langs", 0, 2, "Drukcabine op lekkage testen en meetwaarden vastleggen"],
+    ["Elektro", 0, 1, "Testresultaten vastleggen en installaties veiligstellen voor sluiting"],
+  ] },
+  { phase: "Afronding", powerState: "Any", tasks: [
+    ["Cabine", 1, 2, "Vloerpanelen, stoelen en cabinebekleding terugplaatsen"],
+    ["Dwars", 0, 1, "Vleugeltoegang sluiten en paneelbevestigingen aftekenen"],
+    ["Langs", 2, 1, "Vrachtruimbekleding sluiten en gereedschapscontrole afronden"],
+    ["Metaal", 0, 1, "Oppervlakteafwerking en zichtbare herstelzones eindinspecteren"],
+    ["Cockpit", 0, 1, "Werkpakket op volledigheid controleren en vrijgave voor aflevering vastleggen"],
+  ] },
+];
+
+const BACKBONE = BACKBONE_PHASES.flatMap(({ phase, powerState, tasks }) =>
+  tasks.map(([discipline, areaIndex, durationShifts, title]) => ({
+    phase,
+    powerState,
+    discipline: DISCIPLINES.find((item) => item.name === discipline)!,
+    areaIndex,
+    durationShifts,
+    title,
+  })),
+);
+
 type Rng = () => number;
 
 function mulberry32(seed: number): Rng {
@@ -226,37 +299,45 @@ export function generateDataset() {
     const basePlanId = `BASE-${checkId}`;
     const generatedCards: Array<{
       cardId: string;
-      phase: string;
       discipline: string;
-      workArea: string;
       startShift: number;
       endShift: number;
-      estimatedHours: number;
       isCriticalPath: boolean;
     }> = [];
+    let nextBackboneShift = 1;
 
     for (let i = 1; i <= CARDS_PER_CHECK; i++) {
-      const disc = pickDiscipline(rng);
-      const areaInfo = pick(rng, disc.areas);
-      const tmpl = pick(rng, disc.templates);
-      const [prefix, phase, powerState, baseTitle] = tmpl;
-      const [minS, maxS] = phaseWindow(phase);
+      const backboneTask = BACKBONE[i - 1];
+      const disc = backboneTask?.discipline ?? pickDiscipline(rng);
+      const areaInfo = backboneTask ? disc.areas[backboneTask.areaIndex] : pick(rng, disc.areas);
+      const [prefix, phase, powerState, baseTitle] = backboneTask
+        ? ["CP", backboneTask.phase, backboneTask.powerState, backboneTask.title]
+        : pick(rng, disc.templates);
 
-      const isNrc = phase !== "Inkomend" && phase !== "Afronding" && rng() < 0.18;
+      const isCriticalPath = backboneTask !== undefined;
+      const isNrc = !isCriticalPath && phase !== "Inkomend" && phase !== "Afronding" && rng() < 0.18;
       const taskType = isNrc ? "Non-Routine" : "Routine";
-      const estimatedHours = Number(
-        (isNrc ? 2 + rng() * 10 : 1.5 + rng() * 6.5).toFixed(1),
-      );
-      const durShifts = estimatedHours > 8 ? 2 : 1;
-      const startShift = Math.min(
-        TOTAL_SHIFTS - durShifts + 1,
-        minS + Math.floor(rng() * (maxS - minS + 1)),
-      );
+      let hours: number;
+      if (backboneTask) {
+        hours = (backboneTask.durationShifts - 1) * 8 + 5.5 + rng() * 2;
+      } else {
+        hours = isNrc ? 2 + rng() * 10 : 1.5 + rng() * 6.5;
+      }
+      const estimatedHours = Number(hours.toFixed(1));
+      const durShifts = backboneTask?.durationShifts ?? (estimatedHours > 8 ? 2 : 1);
+      let startShift = nextBackboneShift;
+      if (backboneTask) {
+        nextBackboneShift += durShifts;
+      } else {
+        const [phaseStart, phaseEnd] = phaseWindow(phase);
+        const firstShift = Math.max(2, phaseStart);
+        const lastShift = Math.min(phaseEnd, TOTAL_SHIFTS - 1 - durShifts);
+        startShift = firstShift + Math.floor(rng() * (lastShift - firstShift + 1));
+      }
       const endShift = startShift + durShifts - 1;
       const headcount = estimatedHours >= 7 || rng() < 0.2 ? 2 : 1;
       const matRoll = rng();
       const materialStatus = matRoll < 0.06 ? "Tekort" : matRoll < 0.17 ? "Besteld" : "Beschikbaar";
-      const isCriticalPath = (disc.name === "Langs" || disc.name === "Dwars" || disc.name === "Metaal") && rng() < 0.14;
 
       const cardId = `${checkId}-C${String(i).padStart(4, "0")}`;
       const taskCode = `${isNrc ? "NRC" : prefix}-${areaInfo.ata}-${String((i % 899) + 100)}`;
@@ -290,15 +371,13 @@ export function generateDataset() {
 
       generatedCards.push({
         cardId,
-        phase,
         discipline: disc.name,
-        workArea: areaInfo.area,
         startShift,
         endShift,
-        estimatedHours,
         isCriticalPath,
       });
     }
+    assert.equal(nextBackboneShift, TOTAL_SHIFTS + 1);
 
     // Bouw ~1.400 acyclische afhankelijkheden (predecessor.endShift < successor.startShift)
     const byShift = new Map<number, typeof generatedCards>();
@@ -309,18 +388,33 @@ export function generateDataset() {
     }
 
     const seenEdge = new Set<string>();
-    let targetDeps = 1400;
+    for (let index = 1; index < BACKBONE.length; index++) {
+      const pred = generatedCards[index - 1];
+      const succ = generatedCards[index];
+      seenEdge.add(`${pred.cardId}->${succ.cardId}`);
+      depRows.push({
+        check_id: checkId,
+        predecessor_card_id: pred.cardId,
+        successor_card_id: succ.cardId,
+        origin: "critical_path",
+      });
+    }
+
+    const targetDeps = 1400;
     let attempts = 0;
     while (seenEdge.size < targetDeps && attempts < 12000) {
       attempts++;
       const pred = generatedCards[Math.floor(rng() * generatedCards.length)];
       const nextShift = pred.endShift + 1 + Math.floor(rng() * 4);
-      const candidates = byShift.get(nextShift);
-      if (!candidates || candidates.length === 0) continue;
+      const candidates = (byShift.get(nextShift) ?? []).filter((succ) => {
+        if (pred.isCriticalPath && succ.isCriticalPath) return false;
+        // Leave at least one free shift wherever parallel work joins or leaves the backbone.
+        return (!pred.isCriticalPath && !succ.isCriticalPath) || succ.startShift > pred.endShift + 1;
+      });
+      if (candidates.length === 0) continue;
       // Kies bij voorkeur dezelfde discipline of een logische vervolgstap
       const sameDisc = candidates.filter((c) => c.discipline === pred.discipline);
       const succ = sameDisc.length > 0 && rng() < 0.75 ? pick(rng, sameDisc) : pick(rng, candidates);
-      if (succ.cardId === pred.cardId || succ.startShift <= pred.endShift) continue;
       const key = `${pred.cardId}->${succ.cardId}`;
       if (seenEdge.has(key)) continue;
       seenEdge.add(key);
@@ -328,9 +422,10 @@ export function generateDataset() {
         check_id: checkId,
         predecessor_card_id: pred.cardId,
         successor_card_id: succ.cardId,
-        origin: pred.isCriticalPath || succ.isCriticalPath ? "critical_path" : "planning",
+        origin: "planning",
       });
     }
+    assert.equal(seenEdge.size, targetDeps);
   }
 
   // Genereer 35.000 historische lead-trainingsrijen (15 historische C-checks uit 2025)
