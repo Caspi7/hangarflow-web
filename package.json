@@ -1,6 +1,6 @@
 {
   "name": "hangarflow-web",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "description": "HangarFlow Web v2.0.0 — C-check en onderhoudsplanning prototype met PostgreSQL, server-side ML-training en beveiligde ChatGPT API-integratie",

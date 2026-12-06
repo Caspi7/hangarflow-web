@@ -143,7 +143,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.2.0 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.3.0 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -853,7 +853,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.2.0</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.3.0</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>
@@ -878,10 +878,10 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title="HangarFlow Web v2.2.0">
+        <div className="cmd-brand-badge" title={`HangarFlow Web v${health?.version ?? "2.3.0"}`}>
           <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v2.2.0</span>
+          <span className="cmd-brand-version">v{health?.version ?? "2.3.0"}</span>
         </div>
 
         {/* 1. Primary CTA: Reset naar standaard dataset */}
@@ -909,7 +909,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.2.0</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.3.0</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>

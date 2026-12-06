@@ -13,6 +13,7 @@ import { ApiError } from "../api/client.ts";
 import { AiAdviceCard } from "../components/AiAdviceCard.tsx";
 import { DataGrid, type DataGridColumn } from "../components/DataGrid.tsx";
 import { FluentIcon } from "../components/FluentIcon.tsx";
+import { GanttChart } from "../components/GanttChart.tsx";
 import { ChipPill, SemanticPill } from "../components/SemanticPill.tsx";
 
 interface PlanningViewProps {
@@ -73,7 +74,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   onRevertModel,
   onRequestAiAdvice,
 }) => {
-  const [viewMode, setViewMode] = useState<"board" | "list">("board");
+  const [viewMode, setViewMode] = useState<"board" | "gantt" | "list">("board");
   const [search, setSearch] = useState<string>("");
   const [disciplineFilter, setDisciplineFilter] = useState<string>("");
   const [phaseFilter, setPhaseFilter] = useState<string>("");
@@ -590,19 +591,28 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               ))}
             </select>
 
-            {/* View Toggle: Bordweergave / Lijstweergave */}
             <div className="segmented" role="group" aria-label="Weergave">
               <button
                 type="button"
                 className={`segmented-btn${viewMode === "board" ? " is-active" : ""}`}
+                aria-pressed={viewMode === "board"}
                 onClick={() => setViewMode("board")}
               >
                 <FluentIcon name="board" size={13} />
-                <span>Bordweergave</span>
+                <span>Planbord</span>
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn${viewMode === "gantt" ? " is-active" : ""}`}
+                aria-pressed={viewMode === "gantt"}
+                onClick={() => setViewMode("gantt")}
+              >
+                <span>Gantt (Kritiek pad)</span>
               </button>
               <button
                 type="button"
                 className={`segmented-btn${viewMode === "list" ? " is-active" : ""}`}
+                aria-pressed={viewMode === "list"}
                 onClick={() => setViewMode("list")}
               >
                 <FluentIcon name="list" size={13} />
@@ -962,11 +972,20 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Board/List Pane + Inspector Card */}
+      {/* Main Split: Planning Pane + Inspector Card */}
       <div className="split-view" style={{ flex: 1 }}>
-        {/* Left/Center: Board or List */}
         <div className="section-card" style={{ flex: 1 }}>
-          {viewMode === "board" ? (
+          {viewMode === "gantt" ? (
+            <GanttChart
+              key={activeCheckId}
+              cards={filteredCards}
+              dependencies={dependencies}
+              cpm={cpm}
+              modelMovedCardIds={modelMovedCardIds}
+              selectedCardId={selectedCardId}
+              onSelectCard={onSelectCard}
+            />
+          ) : viewMode === "board" ? (
             <>
               <div className="section-card-header" style={{ flexWrap: "wrap", gap: 8 }}>
                 <h3 className="section-title">
@@ -1240,7 +1259,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
           <div className="scroll-area col-gap-7" style={{ gap: 8 }}>
             {!selectedCard ? (
               <div className="readonly-box muted-text">
-                Selecteer een taakkaart op het bord of in de lijst om afhankelijkheden,
+                Selecteer een taakkaart in de planning om afhankelijkheden,
                 mutaties, verplaatsing en Gemini-advies te bekijken.
               </div>
             ) : (
