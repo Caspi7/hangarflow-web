@@ -57,7 +57,7 @@ async function openConnection(databaseUrl: string | undefined): Promise<Connecti
     import("drizzle-orm/pglite"),
   ]);
   const inMemory = process.env.NODE_ENV === "test" || process.env.VITEST !== undefined;
-  const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+  const isServerless = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   const dataDir = inMemory
     ? "memory://"
     : isServerless
