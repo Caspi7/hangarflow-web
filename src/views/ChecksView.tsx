@@ -8,34 +8,39 @@ import { DataGrid, type DataGridColumn } from "../components/DataGrid.tsx";
 import { FluentIcon } from "../components/FluentIcon.tsx";
 import { SemanticPill } from "../components/SemanticPill.tsx";
 
+interface ExampleFiles {
+  cardsFileName: string;
+  cardsCsv: string;
+  depsFileName: string;
+  depsCsv: string;
+  reviewsFileName: string;
+  reviewsCsv: string;
+}
+
 interface LoadedDatasetPayload {
   preview: CsvPreviewResult;
   imported: CheckSummary[];
   message: string;
-  files: {
-    cardsFileName: string;
-    cardsCsv: string;
-    depsFileName: string;
-    depsCsv: string;
-    reviewsFileName: string;
-    reviewsCsv: string;
-  };
+  files: ExampleFiles;
 }
 
 interface ChecksViewProps {
   checks: CheckSummary[];
   activeCheckId: string | null;
   busy: boolean;
+  isPlannerRole: boolean;
   onSelectCheck: (checkId: string) => void;
   onOpenPlanning: (checkId: string) => void;
-  onLoadDemo: () => Promise<LoadedDatasetPayload | null>;
-  onLoadGenerated: () => Promise<LoadedDatasetPayload | null>;
+  onFetchExampleFiles: () => Promise<ExampleFiles | null>;
+  onResetDataset: () => Promise<LoadedDatasetPayload | null>;
+  onClearDataset: () => Promise<string | null>;
   onImportCsv: (payload: {
     cardsCsv: string;
     depsCsv?: string;
     reviewsCsv?: string;
     source: string;
     dryRun: boolean;
+    replaceExisting?: boolean;
   }) => Promise<{ preview: CsvPreviewResult; imported?: CheckSummary[] } | null>;
 }
 
@@ -43,10 +48,12 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
   checks,
   activeCheckId,
   busy,
+  isPlannerRole,
   onSelectCheck,
   onOpenPlanning,
-  onLoadDemo,
-  onLoadGenerated,
+  onFetchExampleFiles,
+  onResetDataset,
+  onClearDataset,
   onImportCsv,
 }) => {
   const [sortKey, setSortKey] = useState<string>("startDate");
@@ -60,6 +67,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
   const [reviewsFileName, setReviewsFileName] = useState<string>("");
   const [preview, setPreview] = useState<CsvPreviewResult | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [replaceExisting, setReplaceExisting] = useState<boolean>(true);
 
   const cardsInputRef = useRef<HTMLInputElement>(null);
   const depsInputRef = useRef<HTMLInputElement>(null);
@@ -135,6 +143,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
       reviewsCsv: reviewsCsv.trim() ? reviewsCsv : undefined,
       source: "CSV",
       dryRun,
+      replaceExisting: dryRun ? false : replaceExisting,
     });
     if (res) {
       setPreview(res.preview);
@@ -161,7 +170,44 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
     }
   };
 
-  const applyLoadedDataset = (res: LoadedDatasetPayload | null) => {
+  const clearInputs = () => {
+    setCardsCsv("");
+    setCardsFileName("");
+    setDepsCsv("");
+    setDepsFileName("");
+    setReviewsCsv("");
+    setReviewsFileName("");
+    if (cardsInputRef.current) cardsInputRef.current.value = "";
+    if (depsInputRef.current) depsInputRef.current.value = "";
+    if (reviewsInputRef.current) reviewsInputRef.current.value = "";
+    setPreview(null);
+  };
+
+  const applyCategoryExample = async (category: "cards" | "deps" | "reviews" | "all") => {
+    setImportMessage(null);
+    setPreview(null);
+    const files = await onFetchExampleFiles();
+    if (!files) return;
+    if (category === "cards" || category === "all") {
+      setCardsCsv(files.cardsCsv);
+      setCardsFileName(files.cardsFileName);
+      assignSyntheticInputFile(cardsInputRef.current, files.cardsFileName, files.cardsCsv);
+    }
+    if (category === "deps" || category === "all") {
+      setDepsCsv(files.depsCsv);
+      setDepsFileName(files.depsFileName);
+      assignSyntheticInputFile(depsInputRef.current, files.depsFileName, files.depsCsv);
+    }
+    if (category === "reviews" || category === "all") {
+      setReviewsCsv(files.reviewsCsv);
+      setReviewsFileName(files.reviewsFileName);
+      assignSyntheticInputFile(reviewsInputRef.current, files.reviewsFileName, files.reviewsCsv);
+    }
+  };
+
+  const runResetDataset = async () => {
+    setImportMessage(null);
+    const res = await onResetDataset();
     if (!res) return;
     setCardsCsv(res.files.cardsCsv);
     setCardsFileName(res.files.cardsFileName);
@@ -176,14 +222,12 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
     setImportMessage(res.message);
   };
 
-  const runLoadDemo = async () => {
-    setImportMessage(null);
-    applyLoadedDataset(await onLoadDemo());
-  };
-
-  const runLoadGenerated = async () => {
-    setImportMessage(null);
-    applyLoadedDataset(await onLoadGenerated());
+  const runClearDataset = async () => {
+    const msg = await onClearDataset();
+    if (msg) {
+      clearInputs();
+      setImportMessage(msg);
+    }
   };
 
   const checkColumns: DataGridColumn<CheckSummary>[] = [
@@ -320,10 +364,8 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
         <div className="scroll-area col-gap-7" style={{ gap: 6 }}>
           {checks.length === 0 ? (
             <div className="readonly-box muted-text">
-              Nog geen checks in de database. Klik rechts op{" "}
-              <strong>Laad Demo (seed=42)</strong>,{" "}
-              <strong>Laad Standaard Dataset (seed=2026)</strong> of importeer
-              CSV-bestanden.
+              Nog geen checks in de database. Laad rechts{" "}
+              <strong>Voorbeelddata</strong> of importeer eigen CSV-bestanden.
             </div>
           ) : (
             checks.map((c) => {
@@ -423,22 +465,33 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
             <div className="row-gap-6">
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-teal"
                 disabled={busy}
-                onClick={() => void runLoadDemo()}
+                title="Zet alle 3 de standaard voorbeeld-CSV's in de invoervelden hieronder (nog niet geïmporteerd)."
+                onClick={() => void applyCategoryExample("all")}
               >
-                <FluentIcon name="drive" size={14} />
-                <span>Laad Demo (seed=42)</span>
+                <FluentIcon name="drive" size={14} tint="teal" />
+                <span>Laad alle voorbeelddata</span>
               </button>
               <button
                 type="button"
-                className="btn btn-teal"
-                disabled={busy}
-                title="Importeert de meegeleverde synthetische CSV's uit data/generated/ (6 checks, 216 taakkaarten, 5 afgerond + 1 open) via dezelfde importpipeline."
-                onClick={() => void runLoadGenerated()}
+                className="btn btn-primary"
+                disabled={busy || isPlannerRole}
+                title="Wist oude aanpassingen en laadt een schone werk-kopie van de standaard voorbeelddata (seed=2026) in PostgreSQL."
+                onClick={() => void runResetDataset()}
               >
-                <FluentIcon name="model" size={14} tint="teal" />
-                <span>Laad Standaard Dataset (seed=2026)</span>
+                <FluentIcon name="refresh" size={14} />
+                <span>Reset naar standaard dataset</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                disabled={busy || isPlannerRole || checks.length === 0}
+                title="Wist alle actieve checks, taakkaarten, mutaties en modelversies uit de database."
+                onClick={() => void runClearDataset()}
+              >
+                <FluentIcon name="close" size={14} tint="danger" />
+                <span>Dataset wissen</span>
               </button>
             </div>
           </div>
@@ -446,14 +499,27 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))",
               gap: 8,
             }}
           >
             <div className="readonly-box">
-              <label className="field-label" htmlFor="csv-cards-input">
-                1. Taakkaarten CSV (verplicht)
-              </label>
+              <div
+                className="row-gap-6"
+                style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}
+              >
+                <label className="field-label" htmlFor="csv-cards-input" style={{ marginBottom: 0 }}>
+                  1. Taakkaarten CSV (verplicht)
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => void applyCategoryExample("cards")}
+                >
+                  Laad voorbeelddata
+                </button>
+              </div>
               <input
                 ref={cardsInputRef}
                 id="csv-cards-input"
@@ -469,14 +535,27 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 }
               />
               <div className="muted-text" style={{ fontSize: 11.5, marginTop: 3 }}>
-                {cardsFileName || "Nog geen cards.csv gekozen"}
+                {cardsFileName || "Nog geen taakkaarten.csv gekozen"}
               </div>
             </div>
 
             <div className="readonly-box">
-              <label className="field-label" htmlFor="csv-deps-input">
-                2. Afhankelijkheden CSV (optioneel)
-              </label>
+              <div
+                className="row-gap-6"
+                style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}
+              >
+                <label className="field-label" htmlFor="csv-deps-input" style={{ marginBottom: 0 }}>
+                  2. Afhankelijkheden CSV (optioneel)
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => void applyCategoryExample("deps")}
+                >
+                  Laad voorbeelddata
+                </button>
+              </div>
               <input
                 ref={depsInputRef}
                 id="csv-deps-input"
@@ -492,14 +571,27 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 }
               />
               <div className="muted-text" style={{ fontSize: 11.5, marginTop: 3 }}>
-                {depsFileName || "Optioneel: dependencies.csv"}
+                {depsFileName || "Optioneel: afhankelijkheden.csv"}
               </div>
             </div>
 
             <div className="readonly-box">
-              <label className="field-label" htmlFor="csv-reviews-input">
-                3. Leadreviews CSV (optioneel)
-              </label>
+              <div
+                className="row-gap-6"
+                style={{ justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}
+              >
+                <label className="field-label" htmlFor="csv-reviews-input" style={{ marginBottom: 0 }}>
+                  3. Leadreviews CSV (optioneel)
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={busy}
+                  onClick={() => void applyCategoryExample("reviews")}
+                >
+                  Laad voorbeelddata
+                </button>
+              </div>
               <input
                 ref={reviewsInputRef}
                 id="csv-reviews-input"
@@ -515,13 +607,13 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 }
               />
               <div className="muted-text" style={{ fontSize: 11.5, marginTop: 3 }}>
-                {reviewsFileName || "Optioneel: reviews.csv"}
+                {reviewsFileName || "Optioneel: leadreviews.csv"}
               </div>
             </div>
           </div>
 
-          <div className="row-gap-6" style={{ justifyContent: "space-between" }}>
-            <div className="row-gap-6">
+          <div className="row-gap-6" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <div className="row-gap-6" style={{ flexWrap: "wrap" }}>
               <button
                 type="button"
                 className="btn btn-accent"
@@ -534,12 +626,23 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               <button
                 type="button"
                 className="btn btn-success"
-                disabled={busy || !cardsCsv.trim() || (preview !== null && !preview.isValid)}
+                disabled={busy || isPlannerRole || !cardsCsv.trim() || (preview !== null && !preview.isValid)}
                 onClick={() => void runValidateOrImport(false)}
               >
                 <FluentIcon name="upload" size={14} tint="success" />
                 <span>Importeer naar PostgreSQL</span>
               </button>
+              <label
+                className="row-gap-6 muted-text"
+                style={{ fontSize: 12, cursor: "pointer", userSelect: "none" }}
+              >
+                <input
+                  type="checkbox"
+                  checked={replaceExisting}
+                  onChange={(e) => setReplaceExisting(e.target.checked)}
+                />
+                <span>Vervang bestaande werkset bij import</span>
+              </label>
             </div>
 
             {preview && (
@@ -602,7 +705,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
             sortKey={sortKey}
             sortAsc={sortAsc}
             onSortChange={handleSort}
-            emptyText="Nog geen checks geladen. Klik op 'Laad Demo (seed=42)' of 'Laad Standaard Dataset (seed=2026)'."
+            emptyText="Nog geen checks geladen. Klik op 'Laad alle voorbeelddata' + 'Importeer naar PostgreSQL' of 'Reset naar standaard dataset'."
           />
         </div>
       </div>

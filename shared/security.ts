@@ -152,6 +152,7 @@ export const ImportCsvSchema = z.object({
   reviewsCsv: z.string().max(5 * 1024 * 1024).nullable().optional(),
   source: z.string().trim().min(1).max(40).optional(),
   dryRun: z.boolean().optional(),
+  replaceExisting: z.boolean().optional(),
 });
 
 export const MoveCardSchema = z.object({

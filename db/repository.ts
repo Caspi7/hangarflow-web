@@ -427,6 +427,20 @@ export async function deleteExpiredSessions(nowIso = new Date().toISOString()): 
   return deleted.length;
 }
 
+export async function clearDatasetData(): Promise<void> {
+  const db = await ensureSchema();
+  await db.transaction(async (tx) => {
+    await tx.delete(mutations);
+    await tx.delete(reviews);
+    await tx.delete(dependencies);
+    await tx.delete(taskCards);
+    await tx.delete(planVersions);
+    await tx.delete(checks);
+    await tx.delete(rawImports);
+    await tx.delete(modelVersions);
+  });
+}
+
 export async function resetDatabaseForTests(): Promise<void> {
   if (getDbMode() !== "pglite" ||
       (process.env.NODE_ENV !== "test" && process.env.VITEST === undefined)) {

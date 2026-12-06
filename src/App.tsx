@@ -48,7 +48,7 @@ const DOMAIN_TABS: {
     label: "Checks",
     icon: "drive",
     tint: "drive",
-    hint: "Beheer C-checks, laad de demo (seed=42) of standaard synthetische dataset (seed=2026), of importeer CSV-bestanden.",
+    hint: "Beheer C-checks, laad voorbeelddata (per categorie of alles), reset de werkset of importeer eigen CSV-bestanden.",
   },
   {
     id: "planning",
@@ -155,7 +155,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.1.1 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.2.0 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -342,8 +342,8 @@ export const App: React.FC = () => {
           setPct(100);
           setStatusText(
             checksRes.checks.length > 0
-              ? `Gereed · ${checksRes.checks.length} C-check(s) geladen (100% fictieve data).`
-              : "Gereed · Klik op 'Laad Demo' om de fictieve C-check dataset (seed=42) te laden.",
+              ? `Gereed · ${checksRes.checks.length} C-check(s) geladen.`
+              : "Gereed · Laad voorbeelddata of importeer eigen CSV-bestanden in het tabblad 'Checks'.",
           );
         });
       } catch {
@@ -410,26 +410,31 @@ export const App: React.FC = () => {
     setSessionMessage(null);
   };
 
-  const handleLoadDemo = async (): Promise<{
-    preview: CsvPreviewResult;
-    imported: CheckSummary[];
-    message: string;
-    files: {
-      cardsFileName: string;
-      cardsCsv: string;
-      depsFileName: string;
-      depsCsv: string;
-      reviewsFileName: string;
-      reviewsCsv: string;
-    };
-  } | null> => {
+  const handleFetchExampleFiles = async () => {
     try {
       return await startOperation(
-        "Demodata (seed=42) laden in database...",
+        "Standaard voorbeelddata (seed=2026) ophalen...",
+        "~1s",
+        async (signal) => {
+          const res = await api.getExampleFiles(signal);
+          setStatusText("Voorbeelddata klaar in invoerveld(en). Valideer of importeer naar PostgreSQL.");
+          return res.files;
+        },
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const handleResetDataset = async () => {
+    try {
+      return await startOperation(
+        "Werkset resetten naar standaard dataset (seed=2026)...",
         "~2s",
         async (signal, setPct) => {
-          const res = await api.loadDemo(signal);
+          const res = await api.resetDataset(signal);
           setPct(65);
+          setLatestTrainReport(null);
           const [healthRes, checksRes, modelsRes] = await Promise.all([
             api.getHealth(signal),
             api.listChecks(signal),
@@ -444,10 +449,13 @@ export const App: React.FC = () => {
           setActiveCheckId(firstId);
           if (firstId) {
             await fetchCheckData(firstId, postReview, signal);
+          } else {
+            setCheckDetail(null);
+            setScores([]);
           }
           setStatusText(
             res.message ||
-              `Demodata geladen: ${checksRes.checks.length} fictieve C-checks beschikbaar.`,
+              `Standaard dataset hersteld: ${checksRes.checks.length} C-checks geladen.`,
           );
           return {
             preview: res.preview,
@@ -462,51 +470,27 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleLoadGenerated = async (): Promise<{
-    preview: CsvPreviewResult;
-    imported: CheckSummary[];
-    message: string;
-    files: {
-      cardsFileName: string;
-      cardsCsv: string;
-      depsFileName: string;
-      depsCsv: string;
-      reviewsFileName: string;
-      reviewsCsv: string;
-    };
-  } | null> => {
+  const handleClearDataset = async (): Promise<string | null> => {
     try {
       return await startOperation(
-        "Standaard synthetische dataset (seed=2026) laden in database...",
-        "~2s",
+        "Actieve dataset en modelversies wissen...",
+        "~1s",
         async (signal, setPct) => {
-          const res = await api.loadGenerated(signal);
+          const res = await api.clearDataset(signal);
           setPct(65);
-          const [healthRes, checksRes, modelsRes] = await Promise.all([
-            api.getHealth(signal),
-            api.listChecks(signal),
-            api.getModels(signal),
-          ]);
+          setChecks([]);
+          setActiveCheckId(null);
+          setCheckDetail(null);
+          setSelectedCardId(null);
+          setScores([]);
+          setScoresModelVersion(null);
+          setModelVersions([]);
+          setActiveModelVersion(null);
+          setLatestTrainReport(null);
+          const healthRes = await api.getHealth(signal);
           setHealth(healthRes);
-          setChecks(checksRes.checks);
-          setModelVersions(modelsRes.versions);
-          setActiveModelVersion(modelsRes.activeVersion);
-          const firstId =
-            res.imported[0]?.checkId ?? checksRes.checks[0]?.checkId ?? null;
-          setActiveCheckId(firstId);
-          if (firstId) {
-            await fetchCheckData(firstId, postReview, signal);
-          }
-          setStatusText(
-            res.message ||
-              `Standaard synthetische dataset geladen: ${checksRes.checks.length} C-checks beschikbaar.`,
-          );
-          return {
-            preview: res.preview,
-            imported: res.imported,
-            message: res.message,
-            files: res.files,
-          };
+          setStatusText(res.message);
+          return res.message;
         },
       );
     } catch {
@@ -556,6 +540,7 @@ export const App: React.FC = () => {
     reviewsCsv?: string;
     source: string;
     dryRun: boolean;
+    replaceExisting?: boolean;
   }): Promise<{ preview: CsvPreviewResult; imported?: CheckSummary[] } | null> => {
     try {
       return await startOperation(
@@ -567,12 +552,25 @@ export const App: React.FC = () => {
           const res = await api.importCsv(payload, signal);
           setPct(75);
           if (!payload.dryRun) {
-            const checksRes = await api.listChecks(signal);
+            if (payload.replaceExisting) {
+              setLatestTrainReport(null);
+            }
+            const [healthRes, checksRes, modelsRes] = await Promise.all([
+              api.getHealth(signal),
+              api.listChecks(signal),
+              api.getModels(signal),
+            ]);
+            setHealth(healthRes);
             setChecks(checksRes.checks);
-            const firstImported = res.imported?.[0]?.checkId;
+            setModelVersions(modelsRes.versions);
+            setActiveModelVersion(modelsRes.activeVersion);
+            const firstImported = res.imported?.[0]?.checkId ?? checksRes.checks[0]?.checkId ?? null;
+            setActiveCheckId(firstImported);
             if (firstImported) {
-              setActiveCheckId(firstImported);
               await fetchCheckData(firstImported, postReview, signal);
+            } else {
+              setCheckDetail(null);
+              setScores([]);
             }
             setStatusText(
               `CSV-import voltooid: ${res.imported?.length ?? 0} check(s) opgeslagen.`,
@@ -881,7 +879,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.1.1</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.2.0</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>
@@ -908,29 +906,29 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title="HangarFlow Web v2.1.1">
+        <div className="cmd-brand-badge" title="HangarFlow Web v2.2.0">
           <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v2.1.1</span>
+          <span className="cmd-brand-version">v2.2.0</span>
         </div>
 
-        {/* 1. Primary CTA: Laad Demo */}
+        {/* 1. Primary CTA: Reset naar standaard dataset */}
         <button
           type="button"
           className="cmd-tab is-primary"
           disabled={busy || isPlannerRole}
-          onClick={() => void handleLoadDemo()}
+          onClick={() => void handleResetDataset()}
           onMouseEnter={() =>
             setHoverHint(
               isPlannerRole
-                ? "Demodata laden vereist rol 'lead' (RBAC)."
-                : "Laad de volledige fictieve C-check dataset (seed=42) in PostgreSQL / PGlite.",
+                ? "Dataset resetten vereist rol 'lead' (RBAC)."
+                : "Laad een schone werk-kopie van de standaard voorbeelddata (seed=2026) in PostgreSQL.",
             )
           }
           onMouseLeave={() => setHoverHint(null)}
         >
           <FluentIcon name="plane" size={14} />
-          <span>Laad Demo</span>
+          <span>Laad Voorbeelddata</span>
         </button>
 
         {/* 2. 6 Domain Tabs */}
@@ -1127,13 +1125,15 @@ export const App: React.FC = () => {
             checks={checks}
             activeCheckId={activeCheckId}
             busy={busy}
+            isPlannerRole={isPlannerRole}
             onSelectCheck={(id) => void handleSelectCheck(id)}
             onOpenPlanning={(id) => {
               void handleSelectCheck(id);
               setActiveTab("planning");
             }}
-            onLoadDemo={handleLoadDemo}
-            onLoadGenerated={handleLoadGenerated}
+            onFetchExampleFiles={handleFetchExampleFiles}
+            onResetDataset={handleResetDataset}
+            onClearDataset={handleClearDataset}
             onImportCsv={handleImportCsv}
           />
         )}

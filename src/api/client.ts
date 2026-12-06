@@ -115,12 +115,9 @@ export const api = {
     return requestJson<{ checks: CheckSummary[] }>("/api/checks", { signal });
   },
 
-  loadDemo(
+  getExampleFiles(
     signal?: AbortSignal,
   ): Promise<{
-    imported: CheckSummary[];
-    message: string;
-    preview: CsvPreviewResult;
     files: {
       cardsFileName: string;
       cardsCsv: string;
@@ -130,10 +127,20 @@ export const api = {
       reviewsCsv: string;
     };
   }> {
-    return requestJson("/api/checks/demo", { method: "POST", body: "{}", signal });
+    return requestJson("/api/checks/example-files", { signal });
   },
 
-  loadGenerated(
+  clearDataset(
+    signal?: AbortSignal,
+  ): Promise<{ cleared: boolean; message: string }> {
+    return requestJson("/api/checks/clear", {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+  },
+
+  resetDataset(
     signal?: AbortSignal,
   ): Promise<{
     imported: CheckSummary[];
@@ -148,7 +155,7 @@ export const api = {
       reviewsCsv: string;
     };
   }> {
-    return requestJson("/api/checks/generated", { method: "POST", body: "{}", signal });
+    return requestJson("/api/checks/reset", { method: "POST", body: "{}", signal });
   },
 
   importCsv(
@@ -158,6 +165,7 @@ export const api = {
       reviewsCsv?: string;
       source?: string;
       dryRun?: boolean;
+      replaceExisting?: boolean;
     },
     signal?: AbortSignal,
   ): Promise<{ preview: CsvPreviewResult; imported?: CheckSummary[] }> {

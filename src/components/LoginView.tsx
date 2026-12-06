@@ -135,7 +135,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div className="login-brand-row">
           <AppLogo size={36} />
           <div style={{ minWidth: 0 }}>
-            <h1 className="login-title">HangarFlow Web v2.1.1</h1>
+            <h1 className="login-title">HangarFlow Web v2.2.0</h1>
             <div className="muted-text" style={{ fontSize: 12 }}>
               C-check &amp; Leadreview werkbank
             </div>

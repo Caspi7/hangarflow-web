@@ -96,7 +96,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.1.1",
+    version: "2.2.0",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
@@ -268,4 +268,24 @@ it("loads the bundled synthetic dataset via /api/checks/generated, trains the mo
   );
   expect(scored.modelVersion).toBe(model.version);
   expect(scored.scores).toHaveLength(36);
+
+  const exampleRes = await call<{
+    files: { cardsFileName: string; cardsCsv: string; depsFileName: string; depsCsv: string; reviewsFileName: string; reviewsCsv: string };
+  }>(checksHandler, "GET", "/api/checks/example-files", 200, cookie);
+  expect(exampleRes.files.cardsFileName).toBe("voorlopige_taakkaarten.csv");
+  expect(exampleRes.files.depsFileName).toBe("voorlopige_afhankelijkheden.csv");
+  expect(exampleRes.files.reviewsFileName).toBe("leadreview_aanpassingen.csv");
+  expect(exampleRes.files.cardsCsv.length).toBeGreaterThan(100);
+
+  await call(checksHandler, "POST", "/api/checks/clear", 200, cookie);
+  const afterClear = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200, cookie);
+  expect(afterClear.checks).toHaveLength(0);
+  const modelsAfterClear = await call<{ versions: ModelVersionSummary[]; activeVersion: string | null }>(
+    modelHandler, "GET", "/api/model", 200, cookie,
+  );
+  expect(modelsAfterClear.versions).toHaveLength(0);
+  expect(modelsAfterClear.activeVersion).toBeNull();
+
+  const resetRes = await call<{ imported: CheckSummary[] }>(checksHandler, "POST", "/api/checks/reset", 201, cookie);
+  expect(resetRes.imported).toHaveLength(6);
 });
