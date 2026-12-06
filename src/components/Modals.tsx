@@ -359,8 +359,6 @@ export const AboutModal: React.FC<AboutModalProps> = ({
 interface SettingsModalProps {
   themeMode: ThemeMode;
   onThemeChange: (mode: ThemeMode) => void;
-  role: "Planner" | "Lead";
-  onRoleChange: (role: "Planner" | "Lead") => void;
   authUser?: AuthUser | null;
   health: HealthStatus | null;
   onClose: () => void;
@@ -376,8 +374,6 @@ const THEME_OPTIONS: { mode: ThemeMode; label: string; desc: string }[] = [
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   themeMode,
   onThemeChange,
-  role,
-  onRoleChange,
   authUser,
   health,
   onClose,
@@ -402,25 +398,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
           <div className="muted-text" style={{ fontSize: 12 }}>
             {THEME_OPTIONS.find((o) => o.mode === themeMode)?.desc}
-          </div>
-        </div>
-
-        <div className="guide-card">
-          <div className="guide-card-title">Standaard snapshotweergave</div>
-          <div className="row-gap-6">
-            {(["Planner", "Lead"] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                className={`btn${role === r ? " btn-primary" : ""}`}
-                onClick={() => onRoleChange(r)}
-              >
-                {r === "Lead" ? "Lead Engineer (Na review)" : "Onderhoudsplanner (Oorspronkelijk)"}
-              </button>
-            ))}
-          </div>
-          <div className="muted-text" style={{ fontSize: 12 }}>
-            Bepaalt standaardweergave bij openen van een check ({role === "Lead" ? "Na leadreview" : "Oorspronkelijk"}).
           </div>
         </div>
 

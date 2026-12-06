@@ -28,7 +28,6 @@ interface ChecksViewProps {
   checks: CheckSummary[];
   activeCheckId: string | null;
   busy: boolean;
-  isPlannerRole: boolean;
   onSelectCheck: (checkId: string) => void;
   onOpenPlanning: (checkId: string) => void;
   onFetchExampleFiles: () => Promise<ExampleFiles | null>;
@@ -48,7 +47,6 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
   checks,
   activeCheckId,
   busy,
-  isPlannerRole,
   onSelectCheck,
   onOpenPlanning,
   onFetchExampleFiles,
@@ -476,7 +474,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={busy || isPlannerRole}
+                disabled={busy}
                 title="Wist oude aanpassingen en laadt een schone werk-kopie van de standaard voorbeelddata (seed=2026) in PostgreSQL."
                 onClick={() => void runResetDataset()}
               >
@@ -486,7 +484,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               <button
                 type="button"
                 className="btn btn-danger"
-                disabled={busy || isPlannerRole || checks.length === 0}
+                disabled={busy || checks.length === 0}
                 title="Wist alle actieve checks, taakkaarten, mutaties en modelversies uit de database."
                 onClick={() => void runClearDataset()}
               >
@@ -626,7 +624,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               <button
                 type="button"
                 className="btn btn-success"
-                disabled={busy || isPlannerRole || !cardsCsv.trim() || (preview !== null && !preview.isValid)}
+                disabled={busy || !cardsCsv.trim() || (preview !== null && !preview.isValid)}
                 onClick={() => void runValidateOrImport(false)}
               >
                 <FluentIcon name="upload" size={14} tint="success" />

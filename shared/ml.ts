@@ -375,3 +375,130 @@ export function scoreCheckWithArtifact(params: {
   });
   return scored.sort((a, b) => b.mlScore - a.mlScore || compareText(a.cardId, b.cardId));
 }
+
+export interface ModelAppliedMove {
+  cardId: string;
+  oldShift: number;
+  newShift: number;
+  reason: string;
+  relatedCardId: string | null;
+  isCascade: boolean;
+  mlScore: number;
+}
+
+/**
+ * Computes valid forward shift adjustments for cards flagged by the trained ML model
+ * and cascades any dependent successor cards so all predecessor constraints hold.
+ */
+export function planModelAdjustments(params: {
+  artifact: ModelArtifact;
+  checkStartDate: string;
+  cards: TaskCard[];
+  dependencies: Dependency[];
+  mutations: MutationRecord[];
+  threshold?: number;
+}): ModelAppliedMove[] {
+  const { artifact, checkStartDate, cards, dependencies, mutations, threshold = 0.55 } = params;
+  const states = computeEffectiveStates(checkStartDate, cards, [], mutations);
+  const scored = scoreCheckWithArtifact({
+    artifact,
+    checkStartDate,
+    cards,
+    dependencies,
+    reviews: [],
+    mutations,
+  });
+
+  const initialShift = new Map<string, number>();
+  const workingShift = new Map<string, number>();
+  const durationByCard = new Map<string, number>();
+  for (const card of cards) {
+    const shift = states.get(card.cardId)?.currentShift ?? 1;
+    initialShift.set(card.cardId, shift);
+    workingShift.set(card.cardId, shift);
+    durationByCard.set(card.cardId, durationShifts(card.plannedStart, card.plannedEnd));
+  }
+
+  const successors = new Map<string, string[]>();
+  for (const dep of dependencies) {
+    const list = successors.get(dep.predecessorCardId);
+    if (list) list.push(dep.successorCardId);
+    else successors.set(dep.predecessorCardId, [dep.successorCardId]);
+  }
+
+  const alreadyModelMoved = new Set(
+    mutations.filter((m) => m.status === "model_applied").map((m) => m.cardId),
+  );
+  const eligible = scored.filter(
+    (item) => !alreadyModelMoved.has(item.cardId) && (states.get(item.cardId)?.isMoved === false),
+  );
+  let candidates = eligible.filter((item) => item.mlScore >= threshold);
+  if (candidates.length === 0) {
+    candidates = eligible.slice(0, 3);
+  }
+
+  const moveMeta = new Map<
+    string,
+    { reason: string; relatedCardId: string | null; isCascade: boolean; mlScore: number }
+  >();
+  const scoreByCard = new Map(scored.map((s) => [s.cardId, s.mlScore]));
+
+  function propagateFrom(startId: string) {
+    const queue = [startId];
+    while (queue.length > 0) {
+      const predId = queue.shift()!;
+      const predEnd = (workingShift.get(predId) ?? 1) + (durationByCard.get(predId) ?? 1);
+      for (const succId of successors.get(predId) ?? []) {
+        const succShift = workingShift.get(succId) ?? 1;
+        if (predEnd > succShift) {
+          workingShift.set(succId, predEnd);
+          if (!moveMeta.has(succId)) {
+            moveMeta.set(succId, {
+              reason: `Model: mee verschoven door voorganger ${predId}`,
+              relatedCardId: predId,
+              isCascade: true,
+              mlScore: scoreByCard.get(succId) ?? 0,
+            });
+          }
+          queue.push(succId);
+        }
+      }
+    }
+  }
+
+  for (const candidate of candidates) {
+    const baseShift = initialShift.get(candidate.cardId) ?? 1;
+    const current = workingShift.get(candidate.cardId) ?? baseShift;
+    const delta = candidate.mlScore >= 0.8 ? 2 : 1;
+    const target = Math.max(current, baseShift + delta);
+    if (target > current) {
+      workingShift.set(candidate.cardId, target);
+      moveMeta.set(candidate.cardId, {
+        reason: `Model: ML-risicoscore ${Math.round(candidate.mlScore * 100)}%`,
+        relatedCardId: null,
+        isCascade: false,
+        mlScore: candidate.mlScore,
+      });
+      propagateFrom(candidate.cardId);
+    }
+  }
+
+  const moves: ModelAppliedMove[] = [];
+  for (const card of cards) {
+    const oldShift = initialShift.get(card.cardId) ?? 1;
+    const newShift = workingShift.get(card.cardId) ?? oldShift;
+    if (newShift > oldShift) {
+      const meta = moveMeta.get(card.cardId)!;
+      moves.push({
+        cardId: card.cardId,
+        oldShift,
+        newShift,
+        reason: meta.reason,
+        relatedCardId: meta.relatedCardId,
+        isCascade: meta.isCascade,
+        mlScore: meta.mlScore,
+      });
+    }
+  }
+  return moves;
+}

@@ -199,8 +199,8 @@ export default async function handler(req: Request): Promise<Response> {
         throw new HttpError(404, "Endpoint niet gevonden.");
       }
       const checkId = assertSafeId(rawCheckId, "checkId");
-      const postReview = url.searchParams.get("postReview") !== "false";
-      const payload = await buildCheckDetailPayload(checkId, postReview);
+      const includeReviews = url.searchParams.get("postReview") === "true";
+      const payload = await buildCheckDetailPayload(checkId, includeReviews);
       return jsonResponse(payload, 200);
     }
 

@@ -243,6 +243,36 @@ export const api = {
     );
   },
 
+  applyModelToCheck(
+    checkId: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    appliedCount: number;
+    directCount: number;
+    cascadeCount: number;
+    modelVersion: string;
+    check: CheckDetailPayload;
+  }> {
+    const encoded = encodeURIComponent(checkId);
+    return requestJson(`/api/checks/${encoded}/apply-model`, {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+  },
+
+  revertModelFromCheck(
+    checkId: string,
+    signal?: AbortSignal,
+  ): Promise<{ revertedCount: number; check: CheckDetailPayload }> {
+    const encoded = encodeURIComponent(checkId);
+    return requestJson(`/api/checks/${encoded}/revert-model`, {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+  },
+
   getModels(
     signal?: AbortSignal,
   ): Promise<{ versions: ModelVersionSummary[]; activeVersion: string | null }> {

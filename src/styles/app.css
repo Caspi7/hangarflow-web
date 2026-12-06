@@ -825,8 +825,14 @@ body,
   border-left: 3px solid var(--warning);
 }
 
+.board-card-tile.is-model-moved {
+  border-left: 3px solid var(--imported);
+  background: rgba(139, 92, 246, 0.08);
+}
+
 .board-card-tile.is-selected.is-critical,
-.board-card-tile.is-selected.is-moved {
+.board-card-tile.is-selected.is-moved,
+.board-card-tile.is-selected.is-model-moved {
   border-left-color: #ffffff;
 }
 

@@ -104,16 +104,6 @@ function readSavedTheme(): ThemeMode {
   return "system";
 }
 
-function readSavedRole(): "Planner" | "Lead" {
-  try {
-    const raw = localStorage.getItem("hangarflow_role");
-    if (raw === "Planner" || raw === "Lead") return raw;
-  } catch {
-    // Ignore storage errors
-  }
-  return "Lead";
-}
-
 function resolveEffectiveTheme(mode: ThemeMode): "light" | "dark" | "dark-blue" {
   if (mode === "system") {
     const prefersDark =
@@ -127,7 +117,6 @@ function resolveEffectiveTheme(mode: ThemeMode): "light" | "dark" | "dark-blue" 
 
 export const App: React.FC = () => {
   const [themeMode, setThemeMode] = useState<ThemeMode>(readSavedTheme);
-  const [role, setRole] = useState<"Planner" | "Lead">(readSavedRole);
   const [activeTab, setActiveTab] = useState<TabId>("checks");
 
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -137,7 +126,6 @@ export const App: React.FC = () => {
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [checks, setChecks] = useState<CheckSummary[]>([]);
   const [activeCheckId, setActiveCheckId] = useState<string | null>(null);
-  const [postReview, setPostReview] = useState<boolean>(() => readSavedRole() === "Lead");
   const [checkDetail, setCheckDetail] = useState<CheckDetailPayload | null>(null);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
 
@@ -206,16 +194,6 @@ export const App: React.FC = () => {
     setThemeMode(next);
   };
 
-  const handleRoleChange = (nextRole: "Planner" | "Lead") => {
-    setRole(nextRole);
-    setPostReview(nextRole === "Lead");
-    try {
-      localStorage.setItem("hangarflow_role", nextRole);
-    } catch {
-      // Ignore storage errors
-    }
-  };
-
   const handleUnauthorized = useCallback((message?: string) => {
     abortRef.current?.abort();
     setAuthUser(null);
@@ -277,9 +255,9 @@ export const App: React.FC = () => {
   };
 
   const fetchCheckData = useCallback(
-    async (checkId: string, usePostReview: boolean, signal?: AbortSignal) => {
+    async (checkId: string, signal?: AbortSignal) => {
       const [detail, scoreRes] = await Promise.all([
-        api.getCheckDetail(checkId, usePostReview, signal),
+        api.getCheckDetail(checkId, false, signal),
         api.scoreCheck(checkId, signal).catch((err) => {
           if (err instanceof ApiError && err.status === 401) throw err;
           return {
@@ -305,8 +283,7 @@ export const App: React.FC = () => {
   );
 
   const refreshAll = useCallback(
-    async (preferredCheckId?: string | null, postReviewOverride?: boolean) => {
-      const usePostReview = postReviewOverride ?? postReview;
+    async (preferredCheckId?: string | null) => {
       try {
         await startOperation("Gegevens vernieuwen...", "~1s", async (signal, setPct) => {
           const [healthRes, checksRes, modelsRes, auditRes] = await Promise.all([
@@ -334,7 +311,7 @@ export const App: React.FC = () => {
 
           setActiveCheckId(targetId);
           if (targetId) {
-            await fetchCheckData(targetId, usePostReview, signal);
+            await fetchCheckData(targetId, signal);
           } else {
             setCheckDetail(null);
             setScores([]);
@@ -350,7 +327,7 @@ export const App: React.FC = () => {
         // Status already updated in startOperation
       }
     },
-    [activeCheckId, fetchCheckData, postReview, startOperation],
+    [activeCheckId, fetchCheckData, startOperation],
   );
 
   // Initial session check (guard against StrictMode double-invocation)
@@ -363,12 +340,8 @@ export const App: React.FC = () => {
         const me = await api.getMe();
         if (me.authenticated && me.user) {
           setAuthUser(me.user);
-          const nextRole: "Planner" | "Lead" =
-            me.user.role === "planner" ? "Planner" : "Lead";
-          setRole(nextRole);
-          setPostReview(nextRole === "Lead");
           setAuthChecked(true);
-          await refreshAll(null, nextRole === "Lead");
+          await refreshAll(null);
           return;
         }
       } catch {
@@ -385,11 +358,8 @@ export const App: React.FC = () => {
   const handleAuthenticated = async (user: AuthUser) => {
     setSessionMessage(null);
     setAuthUser(user);
-    const nextRole: "Planner" | "Lead" = user.role === "planner" ? "Planner" : "Lead";
-    setRole(nextRole);
-    setPostReview(nextRole === "Lead");
     setActiveTab("checks");
-    await refreshAll(null, nextRole === "Lead");
+    await refreshAll(null);
   };
 
   const handleLogout = async () => {
@@ -448,7 +418,7 @@ export const App: React.FC = () => {
             res.imported[0]?.checkId ?? checksRes.checks[0]?.checkId ?? null;
           setActiveCheckId(firstId);
           if (firstId) {
-            await fetchCheckData(firstId, postReview, signal);
+            await fetchCheckData(firstId, signal);
           } else {
             setCheckDetail(null);
             setScores([]);
@@ -503,32 +473,9 @@ export const App: React.FC = () => {
     try {
       await startOperation(`Check ${checkId} laden...`, "~1s", async (signal, setPct) => {
         setPct(45);
-        await fetchCheckData(checkId, postReview, signal);
+        await fetchCheckData(checkId, signal);
         setStatusText(`Check ${checkId} geladen.`);
       });
-    } catch {
-      // Handled by startOperation
-    }
-  };
-
-  const handleTogglePostReview = async (nextPostReview: boolean) => {
-    setPostReview(nextPostReview);
-    if (!activeCheckId) return;
-    try {
-      await startOperation(
-        nextPostReview
-          ? "Snapshot 'Na leadreview' laden..."
-          : "Snapshot 'Oorspronkelijk' laden...",
-        "~1s",
-        async (signal) => {
-          await fetchCheckData(activeCheckId, nextPostReview, signal);
-          setStatusText(
-            nextPostReview
-              ? `Weergave: Na leadreview (${activeCheckId}).`
-              : `Weergave: Oorspronkelijke planning (${activeCheckId}).`,
-          );
-        },
-      );
     } catch {
       // Handled by startOperation
     }
@@ -567,7 +514,7 @@ export const App: React.FC = () => {
             const firstImported = res.imported?.[0]?.checkId ?? checksRes.checks[0]?.checkId ?? null;
             setActiveCheckId(firstImported);
             if (firstImported) {
-              await fetchCheckData(firstImported, postReview, signal);
+              await fetchCheckData(firstImported, signal);
             } else {
               setCheckDetail(null);
               setScores([]);
@@ -636,12 +583,63 @@ export const App: React.FC = () => {
   };
 
   const handleFreezeCheck = async (checkId: string) => {
-    await startOperation("Leadreview afronden & bevriezen...", "~1s", async (signal) => {
+    await startOperation("Planning vastzetten (bevriezen)...", "~1s", async (signal) => {
       const res = await api.freezeCheck(checkId, signal);
       setCheckDetail(res.check);
       const checksRes = await api.listChecks(signal);
       setChecks(checksRes.checks);
-      setStatusText(`Check ${checkId} is bevroren en afgerond.`);
+      setStatusText(`Check ${checkId} is bevroren en vastgezet.`);
+    });
+  };
+
+  const handleApplyModel = async (
+    checkId: string,
+  ): Promise<{
+    appliedCount: number;
+    directCount: number;
+    cascadeCount: number;
+    modelVersion: string;
+  } | null> => {
+    try {
+      return await startOperation(
+        `Model toepassen op planning (${checkId})...`,
+        "~2s",
+        async (signal) => {
+          const res = await api.applyModelToCheck(checkId, signal);
+          setCheckDetail(res.check);
+          const scoreRes = await api.scoreCheck(checkId, signal).catch(() => null);
+          if (scoreRes) {
+            setScoresModelVersion(scoreRes.modelVersion);
+            setScores(scoreRes.scores);
+          }
+          setStatusText(
+            res.appliedCount > 0
+              ? `Model ${res.modelVersion} toegepast: ${res.appliedCount} kaart(en) verplaatst.`
+              : `Model ${res.modelVersion} toegepast: geen verschuivingen nodig.`,
+          );
+          return {
+            appliedCount: res.appliedCount,
+            directCount: res.directCount,
+            cascadeCount: res.cascadeCount,
+            modelVersion: res.modelVersion,
+          };
+        },
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  const handleRevertModel = async (checkId: string) => {
+    await startOperation("Modelaanpassingen ongedaan maken...", "~1s", async (signal) => {
+      const res = await api.revertModelFromCheck(checkId, signal);
+      setCheckDetail(res.check);
+      const scoreRes = await api.scoreCheck(checkId, signal).catch(() => null);
+      if (scoreRes) {
+        setScoresModelVersion(scoreRes.modelVersion);
+        setScores(scoreRes.scores);
+      }
+      setStatusText(`${res.revertedCount} modelaanpassing(en) ongedaan gemaakt.`);
     });
   };
 
@@ -828,52 +826,6 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleRunRbacTrainTest = async (): Promise<{
-    status: number;
-    allowed: boolean;
-    message: string;
-  }> => {
-    try {
-      const res = await api.trainModel();
-      setLatestTrainReport(res.report);
-      const [modelsRes, healthRes] = await Promise.all([
-        api.getModels(),
-        api.getHealth(),
-      ]);
-      setModelVersions(modelsRes.versions);
-      setActiveModelVersion(modelsRes.activeVersion);
-      setHealth(healthRes);
-      if (activeCheckId) {
-        const scoreRes = await api.scoreCheck(activeCheckId).catch(() => null);
-        if (scoreRes) {
-          setScoresModelVersion(scoreRes.modelVersion);
-          setScores(scoreRes.scores);
-        }
-      }
-      return {
-        status: 200,
-        allowed: true,
-        message: `Model ${res.model.version} getraind als rol '${authUser?.role ?? "lead"}'.`,
-      };
-    } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 401) {
-          handleUnauthorized(err.message);
-        }
-        return {
-          status: err.status,
-          allowed: false,
-          message: err.message,
-        };
-      }
-      return {
-        status: 500,
-        allowed: false,
-        message: err instanceof Error ? err.message : "Onbekende RBAC-testfout.",
-      };
-    }
-  };
-
   if (!authChecked) {
     return (
       <div className="login-shell">
@@ -900,8 +852,6 @@ export const App: React.FC = () => {
     );
   }
 
-  const isPlannerRole = authUser.role === "planner";
-
   return (
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
@@ -916,13 +866,11 @@ export const App: React.FC = () => {
         <button
           type="button"
           className="cmd-tab is-primary"
-          disabled={busy || isPlannerRole}
+          disabled={busy}
           onClick={() => void handleResetDataset()}
           onMouseEnter={() =>
             setHoverHint(
-              isPlannerRole
-                ? "Dataset resetten vereist rol 'lead' (RBAC)."
-                : "Laad een schone werk-kopie van de standaard voorbeelddata (seed=2026) in PostgreSQL.",
+              "Laad een schone werk-kopie van de standaard voorbeelddata (seed=2026) in PostgreSQL.",
             )
           }
           onMouseLeave={() => setHoverHint(null)}
@@ -934,7 +882,33 @@ export const App: React.FC = () => {
         {/* 2. 6 Domain Tabs */}
         {DOMAIN_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
-          return (
+          if (!authChecked) {
+    return (
+      <div className="login-shell">
+        <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
+          <AppLogo size={36} />
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.2.0</div>
+          <div className="muted-text" style={{ fontSize: 12.5 }}>
+            Sessie controleren...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <LoginView
+        themeMode={themeMode}
+        themeLabel={THEME_LABELS[themeMode]}
+        initialMessage={sessionMessage}
+        onCycleTheme={cycleTheme}
+        onAuthenticated={(user) => void handleAuthenticated(user)}
+      />
+    );
+  }
+
+  return (
             <button
               key={tab.id}
               type="button"
@@ -992,7 +966,7 @@ export const App: React.FC = () => {
         {/* Right Utility Cluster: User pill + Uitloggen + Thema -> Meer -> Help */}
         <div
           className="cmd-user-pill"
-          title={`Ingelogd als ${authUser.displayName} (${authUser.username}) · rol: ${authUser.role}`}
+          title={`Ingelogd als ${authUser.displayName} (${authUser.username})`}
         >
           <span
             style={{
@@ -1002,13 +976,6 @@ export const App: React.FC = () => {
           >
             {authUser.username}
           </span>
-          <span
-            className={`cmd-user-role ${
-              isPlannerRole ? "role-planner" : "role-lead"
-            }`}
-          >
-            {authUser.role}
-          </span>
         </div>
 
         <button
@@ -1017,9 +984,7 @@ export const App: React.FC = () => {
           aria-label="Uitloggen"
           title="Uitloggen"
           onClick={() => void handleLogout()}
-          onMouseEnter={() =>
-            setHoverHint(`Uitloggen (${authUser.username} · ${authUser.role}).`)
-          }
+          onMouseEnter={() => setHoverHint(`Uitloggen (${authUser.username}).`)}
           onMouseLeave={() => setHoverHint(null)}
         >
           <FluentIcon name="lock" size={14} tint="danger" />
@@ -1099,9 +1064,6 @@ export const App: React.FC = () => {
         </div>
 
         <div className="status-pills">
-          <SemanticPill tone={isPlannerRole ? "drive" : "teal"} dot>
-            {isPlannerRole ? "RBAC: planner (lezen)" : `RBAC: ${authUser.role}`}
-          </SemanticPill>
           <SemanticPill
             tone={health?.dbMode === "postgres" ? "success" : "drive"}
             dot
@@ -1125,7 +1087,6 @@ export const App: React.FC = () => {
             checks={checks}
             activeCheckId={activeCheckId}
             busy={busy}
-            isPlannerRole={isPlannerRole}
             onSelectCheck={(id) => void handleSelectCheck(id)}
             onOpenPlanning={(id) => {
               void handleSelectCheck(id);
@@ -1143,15 +1104,16 @@ export const App: React.FC = () => {
             checks={checks}
             activeCheckId={activeCheckId}
             checkDetail={checkDetail}
-            postReview={postReview}
+            activeModelVersion={activeModelVersion}
             selectedCardId={selectedCardId}
             busy={busy}
             onSelectCheck={(id) => void handleSelectCheck(id)}
-            onTogglePostReview={(pr) => void handleTogglePostReview(pr)}
             onSelectCard={(cardId) => setSelectedCardId(cardId)}
             onMoveCard={handleMoveCard}
             onUndoMove={handleUndoMove}
             onFreezeCheck={handleFreezeCheck}
+            onApplyModel={handleApplyModel}
+            onRevertModel={handleRevertModel}
             onRequestAiAdvice={handleRequestAiAdvice}
           />
         )}
@@ -1213,7 +1175,6 @@ export const App: React.FC = () => {
             onRefreshAudit={handleRefreshAudit}
             onRefreshHealth={handleRefreshHealth}
             onRunSecurityTestAdvice={handleRunSecurityTestAdvice}
-            onRunRbacTrainTest={handleRunRbacTrainTest}
           />
         )}
       </main>
@@ -1292,8 +1253,6 @@ export const App: React.FC = () => {
         <SettingsModal
           themeMode={themeMode}
           onThemeChange={setThemeMode}
-          role={role}
-          onRoleChange={handleRoleChange}
           authUser={authUser}
           health={health}
           onClose={() => setSettingsOpen(false)}

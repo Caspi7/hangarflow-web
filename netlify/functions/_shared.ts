@@ -123,7 +123,7 @@ export async function readGeneratedCsvFiles(): Promise<{
 
 export async function buildCheckDetailPayload(
   checkId: string,
-  postReview = true,
+  includeReviews = false,
 ): Promise<CheckDetailPayload> {
   const check = await getCheckById(checkId);
   if (!check) {
@@ -133,12 +133,12 @@ export async function buildCheckDetailPayload(
   const [cards, dependencies, reviews, mutations, frozen] = await Promise.all([
     loadTaskCards(checkId, check.activeVersion),
     loadDependencies(checkId, check.activeVersion),
-    loadReviews(checkId, check.activeVersion),
+    includeReviews ? loadReviews(checkId, check.activeVersion) : Promise.resolve([]),
     loadMutations(checkId, check.activeVersion),
     isCheckFrozen(checkId, check.activeVersion),
   ]);
 
-  const boardCards = buildBoardCards(check.startDate, cards, reviews, mutations, postReview);
+  const boardCards = buildBoardCards(check.startDate, cards, reviews, mutations, includeReviews);
   const summary: CheckSummary = {
     ...check,
     isFrozen: frozen,

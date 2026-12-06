@@ -26,7 +26,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
   const [username, setUsername] = useState<string>("");
   const [password, setPassword] = useState<string>("");
   const [displayName, setDisplayName] = useState<string>("");
-  const [role, setRole] = useState<"planner" | "lead">("planner");
 
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(initialMessage ?? null);
@@ -36,9 +35,9 @@ export const LoginView: React.FC<LoginViewProps> = ({
     setErrorMsg(null);
   };
 
-  const fillDemoCredentials = (demoRole: "lead" | "planner") => {
+  const fillDemoCredentials = () => {
     setMode("login");
-    setUsername(demoRole);
+    setUsername("planner");
     setPassword("HangarFlow2026!");
     setErrorMsg(null);
   };
@@ -96,7 +95,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         username: trimmedUser,
         displayName: trimmedDisplay,
         password,
-        role,
+        role: "planner",
       });
       if (res.authenticated && res.user) {
         onAuthenticated(res.user);
@@ -190,7 +189,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               className="input"
               style={{ width: "100%" }}
               autoComplete="username"
-              placeholder={mode === "login" ? "bijv. lead of planner" : "bijv. j.devries"}
+              placeholder={mode === "login" ? "bijv. planner" : "bijv. j.devries"}
               value={username}
               disabled={submitting}
               onChange={(e) => setUsername(e.target.value)}
@@ -233,25 +232,6 @@ export const LoginView: React.FC<LoginViewProps> = ({
             />
           </div>
 
-          {mode === "register" && (
-            <div>
-              <label className="field-label" htmlFor="login-role">
-                Rol
-              </label>
-              <select
-                id="login-role"
-                className="select"
-                style={{ width: "100%" }}
-                value={role}
-                disabled={submitting}
-                onChange={(e) => setRole(e.target.value as "planner" | "lead")}
-              >
-                <option value="planner">planner — Onderhoudsplanner (lezen &amp; advies)</option>
-                <option value="lead">lead — Lead Engineer (volledige review &amp; ML)</option>
-              </select>
-            </div>
-          )}
-
           <button
             type="submit"
             className="btn btn-primary"
@@ -271,31 +251,19 @@ export const LoginView: React.FC<LoginViewProps> = ({
 
         <div className="readonly-box col-gap-7" style={{ gap: 6 }}>
           <div className="field-label" style={{ marginBottom: 0 }}>
-            Demo-inloggegevens (1-klik vullen voor RBAC-test)
+            Demo-inloggegevens (1-klik zonder nieuw account)
           </div>
-          <div className="row-gap-6">
-            <button
-              type="button"
-              className="btn btn-sm btn-teal"
-              style={{ flex: 1 }}
-              disabled={submitting}
-              onClick={() => fillDemoCredentials("lead")}
-            >
-              Vul Lead in (lead)
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm btn-accent"
-              style={{ flex: 1 }}
-              disabled={submitting}
-              onClick={() => fillDemoCredentials("planner")}
-            >
-              Vul Planner in (planner)
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-teal"
+            style={{ width: "100%" }}
+            disabled={submitting}
+            onClick={fillDemoCredentials}
+          >
+            Vul Demo-login in
+          </button>
           <div className="muted-text" style={{ fontSize: 11.5 }}>
-            <strong>lead</strong> heeft volledige review-, import- en ML-trainrechten;{" "}
-            <strong>planner</strong> werkt met beperkte schrijfrechten (HTTP 403 op beheerroutes).
+            Geeft direct toegang tot dataset-import, standaardplanning, ML-training en AI-advies.
           </div>
         </div>
       </main>

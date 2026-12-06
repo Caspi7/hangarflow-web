@@ -17,11 +17,10 @@ interface PlanningViewProps {
   checks: CheckSummary[];
   activeCheckId: string | null;
   checkDetail: CheckDetailPayload | null;
-  postReview: boolean;
+  activeModelVersion: string | null;
   selectedCardId: string | null;
   busy: boolean;
   onSelectCheck: (checkId: string) => void;
-  onTogglePostReview: (postReview: boolean) => void;
   onSelectCard: (cardId: string) => void;
   onMoveCard: (payload: {
     checkId: string;
@@ -32,6 +31,13 @@ interface PlanningViewProps {
   }) => Promise<void>;
   onUndoMove: (checkId: string, mutationId?: number) => Promise<void>;
   onFreezeCheck: (checkId: string) => Promise<void>;
+  onApplyModel: (checkId: string) => Promise<{
+    appliedCount: number;
+    directCount: number;
+    cascadeCount: number;
+    modelVersion: string;
+  } | null>;
+  onRevertModel: (checkId: string) => Promise<void>;
   onRequestAiAdvice: (
     checkId: string,
     cardId: string,
@@ -52,15 +58,16 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   checks,
   activeCheckId,
   checkDetail,
-  postReview,
+  activeModelVersion,
   selectedCardId,
   busy,
   onSelectCheck,
-  onTogglePostReview,
   onSelectCard,
   onMoveCard,
   onUndoMove,
   onFreezeCheck,
+  onApplyModel,
+  onRevertModel,
   onRequestAiAdvice,
 }) => {
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
@@ -81,6 +88,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     validation?: MoveValidationResult;
   } | null>(null);
   const [moveSuccessMsg, setMoveSuccessMsg] = useState<string | null>(null);
+  const [modelBannerMsg, setModelBannerMsg] = useState<string | null>(null);
   const [confirmFreeze, setConfirmFreeze] = useState<boolean>(false);
 
   const [aiQuestion, setAiQuestion] = useState<string>("");
@@ -91,6 +99,10 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   const dependencies = checkDetail?.dependencies ?? [];
   const mutations = checkDetail?.mutations ?? [];
   const isFrozen = checkDetail?.isFrozen ?? false;
+  const modelMovedCardIds = useMemo(
+    () => new Set(mutations.filter((m) => m.status === "model_applied").map((m) => m.cardId)),
+    [mutations],
+  );
 
   const phases = useMemo(
     () => Array.from(new Set(cards.map((c) => c.phase))).sort(),
@@ -268,9 +280,6 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       setMoveSuccessMsg(
         `${selectedCard.taskCode} verplaatst naar Shift ${targetShift}.`,
       );
-      if (!postReview) {
-        onTogglePostReview(true);
-      }
     } catch (err) {
       if (err instanceof ApiError) {
         setMoveError({
@@ -374,16 +383,18 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     {
       key: "status",
       label: "Status",
-      width: "110px",
+      width: "130px",
       render: (c) =>
-        c.isMoved ? (
+        modelMovedCardIds.has(c.cardId) ? (
+          <SemanticPill tone="imported">
+            Model: S{c.plannedShift} → S{c.currentShift}
+          </SemanticPill>
+        ) : c.isMoved ? (
           <SemanticPill tone="warning">
             S{c.plannedShift} → S{c.currentShift}
           </SemanticPill>
-        ) : c.isReviewed ? (
-          <SemanticPill tone="teal">Beoordeeld</SemanticPill>
         ) : (
-          <SemanticPill tone="neutral">Ongewijzigd</SemanticPill>
+          <SemanticPill tone="neutral">Standaard</SemanticPill>
         ),
     },
     {
@@ -450,24 +461,6 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               ))}
             </select>
 
-            {/* Snapshot Toggle: Oorspronkelijk / Na leadreview */}
-            <div className="segmented" role="group" aria-label="Planversie">
-              <button
-                type="button"
-                className={`segmented-btn${!postReview ? " is-active" : ""}`}
-                onClick={() => onTogglePostReview(false)}
-              >
-                Oorspronkelijk
-              </button>
-              <button
-                type="button"
-                className={`segmented-btn${postReview ? " is-active" : ""}`}
-                onClick={() => onTogglePostReview(true)}
-              >
-                Na leadreview
-              </button>
-            </div>
-
             {/* View Toggle: Bordweergave / Lijstweergave */}
             <div className="segmented" role="group" aria-label="Weergave">
               <button
@@ -487,12 +480,54 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 <span>Lijstweergave</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !activeCheckId || isFrozen || !activeModelVersion}
+              title={
+                activeModelVersion
+                  ? `Pas actief model (${activeModelVersion}) toe op de huidige standaardplanning`
+                  : "Train en publiceer eerst een model in het tabblad 'Model'"
+              }
+              onClick={async () => {
+                if (!activeCheckId) return;
+                setModelBannerMsg(null);
+                const res = await onApplyModel(activeCheckId);
+                if (res) {
+                  setModelBannerMsg(
+                    res.appliedCount > 0
+                      ? `Model (${res.modelVersion}) toegepast: ${res.appliedCount} kaart(en) verplaatst (${res.directCount} ML-risico, ${res.cascadeCount} door voorganger) — paars gemarkeerd.`
+                      : `Model (${res.modelVersion}) gecontroleerd: geen nieuwe verplaatsingen nodig.`,
+                  );
+                }
+              }}
+            >
+              <FluentIcon name="model" size={13} />
+              <span>Pas model toe op planning</span>
+            </button>
+
+            {modelMovedCardIds.size > 0 && (
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                disabled={busy || !activeCheckId || isFrozen}
+                onClick={async () => {
+                  if (!activeCheckId) return;
+                  await onRevertModel(activeCheckId);
+                  setModelBannerMsg("Alle modelaanpassingen zijn ongedaan gemaakt.");
+                }}
+              >
+                <FluentIcon name="close" size={13} tint="danger" />
+                <span>Maak modelaanpassingen ongedaan</span>
+              </button>
+            )}
           </div>
 
           <div className="row-gap-6">
             {checkDetail && (
               <SemanticPill tone={isFrozen ? "success" : "teal"} dot>
-                {isFrozen ? "Review afgerond (Bevroren)" : "Actief voor leadreview"}
+                {isFrozen ? "Planning vastgezet (Bevroren)" : "Standaardplanning"}
               </SemanticPill>
             )}
             <span className="muted-text" style={{ fontSize: 12 }}>
@@ -500,6 +535,16 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             </span>
           </div>
         </div>
+
+        {(modelBannerMsg || modelMovedCardIds.size > 0) && (
+          <div className="banner banner-info" style={{ marginTop: 6 }}>
+            <FluentIcon name="model" size={14} tint="imported" />
+            <span>
+              {modelBannerMsg ??
+                `Modelaanpassingen actief: ${modelMovedCardIds.size} kaart(en) verschoven t.o.v. de standaardplanning (paars gemarkeerd).`}
+            </span>
+          </div>
+        )}
 
         {/* Filter & Search Bar */}
         <div className="row-gap-6">
@@ -648,6 +693,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                 {cellCards.map((card) => {
                                   const isSel =
                                     selectedCard?.cardId === card.cardId;
+                                  const isModelMoved = modelMovedCardIds.has(card.cardId);
                                   return (
                                     <div
                                       key={card.cardId}
@@ -655,7 +701,13 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                         isSel ? " is-selected" : ""
                                       }${
                                         card.isCriticalPath ? " is-critical" : ""
-                                      }${card.isMoved ? " is-moved" : ""}`}
+                                      }${
+                                        isModelMoved
+                                          ? " is-model-moved"
+                                          : card.isMoved
+                                            ? " is-moved"
+                                            : ""
+                                      }`}
                                       onClick={() => onSelectCard(card.cardId)}
                                       role="button"
                                       tabIndex={0}
@@ -670,7 +722,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                         <span>{card.taskCode}</span>
                                         {card.isMoved && (
                                           <span>
-                                            S{card.plannedShift}→S{card.currentShift}
+                                            {isModelMoved ? "Model " : ""}S{card.plannedShift}→S{card.currentShift}
                                           </span>
                                         )}
                                       </div>

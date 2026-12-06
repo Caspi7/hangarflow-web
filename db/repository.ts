@@ -193,6 +193,15 @@ export async function deleteMutationById(id: number): Promise<boolean> {
   return deleted.length > 0;
 }
 
+export async function deleteModelMutations(checkId: string, version: number): Promise<number> {
+  const db = await ensureSchema();
+  const deleted = await db
+    .delete(mutations)
+    .where(and(eq(mutations.checkId, checkId), eq(mutations.version, version), eq(mutations.status, "model_applied")))
+    .returning({ id: mutations.id });
+  return deleted.length;
+}
+
 export async function isCheckFrozen(checkId: string, version?: number): Promise<boolean> {
   const db = await ensureSchema();
   const [review] = await db.select({ id: reviews.id }).from(reviews).where(and(

@@ -205,14 +205,31 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   ]));
 });
 
-it("allows a planner to list checks but forbids training and freezing", async () => {
+it("allows any authenticated user (including planner) to train, freeze, and apply the model to planning", async () => {
   const cookie = await login("planner");
-  await call(checksHandler, "POST", "/api/checks/demo", 201, cookie);
+  await call(checksHandler, "POST", "/api/checks/reset", 201, cookie);
 
-  await call(modelHandler, "POST", "/api/model/train", 403, cookie);
-  await call(mutationsHandler, "POST", "/api/checks/CHK-2025-06/freeze", 403, cookie);
-  const { checks } = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200, cookie);
-  expect(checks).toContainEqual(expect.objectContaining({ checkId: "CHK-2025-06", isFrozen: false }));
+  const { model } = await call<{ model: ModelVersionSummary }>(
+    modelHandler, "POST", "/api/model/train", 201, cookie,
+  );
+  expect(model.trainRows).toBe(108);
+
+  const applied = await call<{
+    appliedCount: number;
+    directCount: number;
+    cascadeCount: number;
+    modelVersion: string;
+    check: CheckDetailPayload;
+  }>(mutationsHandler, "POST", "/api/checks/SYN-2026-06/apply-model", 201, cookie);
+  expect(applied.appliedCount).toBeGreaterThan(0);
+  expect(applied.modelVersion).toBe(model.version);
+  expect(applied.check.mutations.some((m) => m.status === "model_applied")).toBe(true);
+
+  const reverted = await call<{ revertedCount: number; check: CheckDetailPayload }>(
+    mutationsHandler, "POST", "/api/checks/SYN-2026-06/revert-model", 200, cookie,
+  );
+  expect(reverted.revertedCount).toBe(applied.appliedCount);
+  expect(reverted.check.mutations).toHaveLength(0);
 });
 
 it("loads the bundled synthetic dataset via /api/checks/generated, trains the model, and scores the open check", async () => {

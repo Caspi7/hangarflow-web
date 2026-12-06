@@ -23,7 +23,7 @@ export function resolveApiHandler(pathname: string): ApiHandler | null {
     return modelHandler;
   }
   if (/^\/api\/checks\/[^/]+\/score$/.test(clean)) return modelHandler;
-  if (/^\/api\/checks\/[^/]+\/(move|undo|freeze)$/.test(clean)) return mutationsHandler;
+  if (/^\/api\/checks\/[^/]+\/(move|undo|freeze|apply-model|revert-model)$/.test(clean)) return mutationsHandler;
   if (clean === "/api/checks" || clean.startsWith("/api/checks/")) return checksHandler;
   return null;
 }
