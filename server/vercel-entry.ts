@@ -1,4 +1,4 @@
-import { resolveApiHandler } from "../server/api-router.ts";
+import { resolveApiHandler } from "./api-router.ts";
 
 /**
  * Reconstructs the original `/api/...` URL when Vercel rewrites `/api/:path*`
