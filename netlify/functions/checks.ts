@@ -11,6 +11,7 @@ import {
   jsonResponse,
   parseJsonBody,
   readDemoCsvFiles,
+  readGeneratedCsvFiles,
 } from "./_shared.ts";
 
 async function enrichChecksWithFrozen(rows: CheckSummary[]): Promise<CheckSummary[]> {
@@ -94,6 +95,27 @@ export default async function handler(req: Request): Promise<Response> {
       );
     }
 
+    if (req.method === "POST" && pathname === "/api/checks/generated") {
+      const generated = await readGeneratedCsvFiles();
+      const { preview, imported } = await importParsedDataset(
+        generated.cardsCsv,
+        generated.depsCsv,
+        generated.reviewsCsv,
+        "synthetic",
+      );
+      if (!preview.isValid) {
+        throw new HttpError(500, "Standaard synthetische CSV-validatie mislukt.", preview.errors);
+      }
+      return jsonResponse(
+        {
+          message: `Standaard synthetische dataset (seed=2026) geladen: ${imported.length} checks, ${preview.totalCards} taakkaarten.`,
+          imported,
+          preview,
+        },
+        201,
+      );
+    }
+
     if (req.method === "POST" && pathname === "/api/checks/import") {
       const body = ImportCsvSchema.parse(await parseJsonBody(req));
       if (body.dryRun) {
@@ -131,5 +153,5 @@ export default async function handler(req: Request): Promise<Response> {
 }
 
 export const config: Config = {
-  path: ["/api/checks", "/api/checks/demo", "/api/checks/import", "/api/checks/:checkId"],
+  path: ["/api/checks", "/api/checks/demo", "/api/checks/generated", "/api/checks/import", "/api/checks/:checkId"],
 };

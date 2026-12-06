@@ -1,4 +1,4 @@
-# HangarFlow Web v2.1.0 — C-check & Leadreview Prototype
+# HangarFlow Web v2.1.1 — C-check & Leadreview Prototype
 
 Webprototype voor C-checkplanning en leadreview. Je kunt taakkaarten beoordelen, wijzigingen vastleggen, reviewpunten rangschikken en AI-advies opvragen. Dit README dient als Bewijsstuk 4 voor Exploring AI Blok 2.
 

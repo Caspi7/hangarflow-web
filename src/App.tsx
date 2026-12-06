@@ -48,7 +48,7 @@ const DOMAIN_TABS: {
     label: "Checks",
     icon: "drive",
     tint: "drive",
-    hint: "Beheer C-checks, laad de demo (seed=42) of valideer en importeer CSV-bestanden.",
+    hint: "Beheer C-checks, laad de demo (seed=42) of standaard synthetische dataset (seed=2026), of importeer CSV-bestanden.",
   },
   {
     id: "planning",
@@ -155,7 +155,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.1.0 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.1.1 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -441,6 +441,49 @@ export const App: React.FC = () => {
       );
     } catch {
       // Handled by startOperation
+    }
+  };
+
+  const handleLoadGenerated = async (): Promise<{
+    preview: CsvPreviewResult;
+    imported: CheckSummary[];
+    message: string;
+  } | null> => {
+    try {
+      return await startOperation(
+        "Standaard synthetische dataset (seed=2026) laden in database...",
+        "~2s",
+        async (signal, setPct) => {
+          const res = await api.loadGenerated(signal);
+          setPct(65);
+          const [healthRes, checksRes, modelsRes] = await Promise.all([
+            api.getHealth(signal),
+            api.listChecks(signal),
+            api.getModels(signal),
+          ]);
+          setHealth(healthRes);
+          setChecks(checksRes.checks);
+          setModelVersions(modelsRes.versions);
+          setActiveModelVersion(modelsRes.activeVersion);
+          const firstId =
+            res.imported[0]?.checkId ?? checksRes.checks[0]?.checkId ?? null;
+          setActiveCheckId(firstId);
+          if (firstId) {
+            await fetchCheckData(firstId, postReview, signal);
+          }
+          setStatusText(
+            res.message ||
+              `Standaard synthetische dataset geladen: ${checksRes.checks.length} C-checks beschikbaar.`,
+          );
+          return {
+            preview: res.preview,
+            imported: res.imported,
+            message: res.message,
+          };
+        },
+      );
+    } catch {
+      return null;
     }
   };
 
@@ -811,7 +854,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.1.0</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.1.1</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>
@@ -838,10 +881,10 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title="HangarFlow Web v2.1.0">
+        <div className="cmd-brand-badge" title="HangarFlow Web v2.1.1">
           <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v2.1.0</span>
+          <span className="cmd-brand-version">v2.1.1</span>
         </div>
 
         {/* 1. Primary CTA: Laad Demo */}
@@ -1063,6 +1106,7 @@ export const App: React.FC = () => {
               setActiveTab("planning");
             }}
             onLoadDemo={() => void handleLoadDemo()}
+            onLoadGenerated={handleLoadGenerated}
             onImportCsv={handleImportCsv}
           />
         )}

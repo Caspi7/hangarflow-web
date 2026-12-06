@@ -74,19 +74,19 @@ const GUIDE_SECTIONS: {
   {
     id: "starten",
     label: "Starten & Login",
-    subtitle: "Aan de slag met HangarFlow Web v2.1.0",
+    subtitle: "Aan de slag met HangarFlow Web v2.1.1",
     cards: [
       {
         title: "1. Inloggen & RBAC-rollen (lead / planner)",
         badge: { label: "PostgreSQL Sessie", tone: "teal" },
-        body: "HangarFlow Web v2.1.0 gebruikt PostgreSQL-sessiebeveiliging met een HttpOnly sessiecookie. Gebruikers met rol 'lead' hebben volledige bewerkings-, CSV-import-, bevriezings- en ML-trainrechten; 'planner' werkt in lees- en AI-adviesmodus (beheeracties geven HTTP 403).",
+        body: "HangarFlow Web v2.1.1 gebruikt PostgreSQL-sessiebeveiliging met een HttpOnly sessiecookie. Gebruikers met rol 'lead' hebben volledige bewerkings-, CSV-import-, bevriezings- en ML-trainrechten; 'planner' werkt in lees- en AI-adviesmodus (beheeracties geven HTTP 403).",
         example:
           "Gebruik op het inlogscherm de snelvulknoppen 'Vul Lead in (lead)' en 'Vul Planner in (planner)' om beide rollen direct te testen.",
       },
       {
-        title: "2. Demodata of eigen CSV laden",
+        title: "2. Demodata, standaard dataset of eigen CSV laden",
         badge: { label: "100% Fictieve Data", tone: "imported" },
-        body: "Klik op 'Laad Demo' in de bovenbalk om direct een complete fictieve C-check dataset (seed=42) in PostgreSQL of lokaal PGlite te laden. In het tabblad 'Checks' kunt u ook eigen cards-, dependencies- en reviews-CSV's valideren en importeren.",
+        body: "Klik op 'Laad Demo' in de bovenbalk voor de fictieve demo (seed=42), of kies in het tabblad 'Checks' met één klik 'Laad Standaard Dataset (seed=2026)' voor de meegeleverde synthetische dataset (data/generated/). Daar kunt u ook eigen cards-, dependencies- en reviews-CSV's valideren en importeren.",
         example:
           "Tip: gebruik 'Voorbeeld & Valideer' eerst als dry-run om kolom- of rijfouten direct in de foutentabel te zien.",
       },
@@ -158,11 +158,11 @@ const GUIDE_SECTIONS: {
       {
         title: "Pariteit met HangarFlow Desktop",
         badge: { label: "JSONB Schema", tone: "accent" },
-        body: "HangarFlow Web v2.1.0 deelt de Nederlandse domeinterminologie, het Fluent Desktop UI-ontwerpsysteem (4 thema's, 3-band shell, 29px tabellen) en het portable JSONB-modelartefact (vocab, weights, bias, numMeans/numStds, taskStats, groupStats) met de Rust/Slint desktopversie.",
+        body: "HangarFlow Web v2.1.1 deelt de Nederlandse domeinterminologie, het Fluent Desktop UI-ontwerpsysteem (4 thema's, 3-band shell, 29px tabellen) en het portable JSONB-modelartefact (vocab, weights, bias, numMeans/numStds, taskStats, groupStats) met de Rust/Slint desktopversie.",
       },
       {
         title: "Stack & Deployment",
-        badge: { label: "v2.1.0", tone: "neutral" },
+        badge: { label: "v2.1.1", tone: "neutral" },
         body: "React 19 + TypeScript + Vite frontend, Netlify Functions + Node dev API middleware, Drizzle ORM met PostgreSQL (productie) of lokaal embedded PGlite (ontwikkeling zonder externe DB), sessieauthenticatie + RBAC en Google Gemini REST API.",
       },
     ],
@@ -178,7 +178,7 @@ export const HelpGuideModal: React.FC<HelpGuideModalProps> = ({ onClose }) => {
   const current = GUIDE_SECTIONS[sectionIdx] ?? GUIDE_SECTIONS[0];
 
   return (
-    <ModalFrame title="Hulpgids — HangarFlow Web v2.1.0" size="standard" onClose={onClose}>
+    <ModalFrame title="Hulpgids — HangarFlow Web v2.1.1" size="standard" onClose={onClose}>
       <div className="row-gap-6" role="tablist" aria-label="Hulpgids secties">
         {GUIDE_SECTIONS.map((sec, idx) => (
           <button
@@ -258,7 +258,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             <AppLogo size={56} />
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 16, fontWeight: 700 }}>
-                HangarFlow Web v2.1.0
+                HangarFlow Web v2.1.1
               </div>
               <div className="muted-text" style={{ marginTop: 2 }}>
                 C-check &amp; Leadreview werkbank — volledige web-port met PostgreSQL,
@@ -286,10 +286,16 @@ export const AboutModal: React.FC<AboutModalProps> = ({
 
           <div className="guide-card">
             <div className="guide-card-title">
-              <span>Versie 2.1.0 — Belangrijkste vernieuwingen</span>
+              <span>Versie 2.1.1 — Belangrijkste vernieuwingen</span>
               <SemanticPill tone="success">Huidig</SemanticPill>
             </div>
             <ul style={{ margin: "4px 0 0 18px", padding: 0, display: "grid", gap: 4 }}>
+              <li>
+                Nieuwe 1-klik knop <strong>Laad Standaard Dataset (seed=2026)</strong> in{" "}
+                <strong>Checks</strong> (<span className="mono">POST /api/checks/generated</span>) die
+                de meegeleverde synthetische CSV&apos;s uit <span className="mono">data/generated/</span>{" "}
+                direct via dezelfde validatie- en importpipeline laadt.
+              </li>
               <li>
                 Nieuw Fluent Inlog- &amp; Registratiescherm met PostgreSQL-sessiebeveiliging
                 (HttpOnly cookie), RBAC-rollen (<span className="mono">lead</span> vs.{" "}
@@ -422,7 +428,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="readonly-box">
           <div className="kv-grid">
             <span className="kv-label">Applicatie</span>
-            <span>{health ? `${health.appName} v${health.version}` : "HangarFlow Web v2.1.0"}</span>
+            <span>{health ? `${health.appName} v${health.version}` : "HangarFlow Web v2.1.1"}</span>
             <span className="kv-label">Ingelogde gebruiker</span>
             <span className="mono">
               {authUser ? `${authUser.username} (${authUser.role})` : "Niet ingelogd"}

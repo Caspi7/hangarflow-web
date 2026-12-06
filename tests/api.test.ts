@@ -17,6 +17,7 @@ import type {
   AuthStatusResponse,
   CheckDetailPayload,
   CheckSummary,
+  CsvPreviewResult,
   HealthStatus,
   ModelVersionSummary,
   MoveValidationResult,
@@ -95,7 +96,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.1.0",
+    version: "2.1.1",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
@@ -212,4 +213,49 @@ it("allows a planner to list checks but forbids training and freezing", async ()
   await call(mutationsHandler, "POST", "/api/checks/CHK-2025-06/freeze", 403, cookie);
   const { checks } = await call<{ checks: CheckSummary[] }>(checksHandler, "GET", "/api/checks", 200, cookie);
   expect(checks).toContainEqual(expect.objectContaining({ checkId: "CHK-2025-06", isFrozen: false }));
+});
+
+it("loads the bundled synthetic dataset via /api/checks/generated, trains the model, and scores the open check", async () => {
+  const cookie = await login("lead");
+  const { imported, preview } = await call<{
+    imported: CheckSummary[];
+    preview: CsvPreviewResult;
+  }>(checksHandler, "POST", "/api/checks/generated", 201, cookie);
+
+  expect(imported).toHaveLength(6);
+  expect(preview).toMatchObject({
+    isValid: true,
+    totalCards: 216,
+    totalDependencies: 252,
+    totalReviews: 216,
+    errors: [],
+  });
+  for (const idx of [1, 2, 3, 4, 5]) {
+    expect(imported).toContainEqual(
+      expect.objectContaining({
+        checkId: `SYN-2026-0${idx}`,
+        source: "synthetic",
+        isFrozen: true,
+      }),
+    );
+  }
+  expect(imported).toContainEqual(
+    expect.objectContaining({
+      checkId: "SYN-2026-06",
+      source: "synthetic",
+      isFrozen: false,
+    }),
+  );
+
+  const { model, report } = await call<{ model: ModelVersionSummary; report: TrainReport }>(
+    modelHandler, "POST", "/api/model/train", 201, cookie,
+  );
+  expect(model.trainRows).toBe(108);
+  expect(report.mlAvgRecall20).toBeGreaterThan(0.65);
+
+  const scored = await call<{ modelVersion: string; scores: ScoredCard[] }>(
+    modelHandler, "GET", "/api/checks/SYN-2026-06/score", 200, cookie,
+  );
+  expect(scored.modelVersion).toBe(model.version);
+  expect(scored.scores).toHaveLength(36);
 });

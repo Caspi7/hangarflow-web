@@ -14,7 +14,7 @@ import { SafeIdError } from "../../shared/security.ts";
 import type { CheckDetailPayload, CheckSummary } from "../../shared/types.ts";
 
 export const APP_NAME = "HangarFlow Web";
-export const APP_VERSION = "2.1.0";
+export const APP_VERSION = "2.1.1";
 
 export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -94,6 +94,28 @@ export async function readDemoCsvFiles(): Promise<{
     resolveDemoFile("cards.csv"),
     resolveDemoFile("dependencies.csv"),
     resolveDemoFile("reviews.csv"),
+  ]);
+
+  return { cardsCsv, depsCsv, reviewsCsv };
+}
+
+export async function readGeneratedCsvFiles(): Promise<{
+  cardsCsv: string;
+  depsCsv: string;
+  reviewsCsv: string;
+}> {
+  const resolveGeneratedFile = async (fileName: string): Promise<string> => {
+    try {
+      return await readFile(new URL(`../../data/generated/${fileName}`, import.meta.url), "utf8");
+    } catch {
+      return await readFile(`data/generated/${fileName}`, "utf8");
+    }
+  };
+
+  const [cardsCsv, depsCsv, reviewsCsv] = await Promise.all([
+    resolveGeneratedFile("voorlopige_taakkaarten.csv"),
+    resolveGeneratedFile("voorlopige_afhankelijkheden.csv"),
+    resolveGeneratedFile("leadreview_aanpassingen.csv"),
   ]);
 
   return { cardsCsv, depsCsv, reviewsCsv };

@@ -124,6 +124,15 @@ export const api = {
     );
   },
 
+  loadGenerated(
+    signal?: AbortSignal,
+  ): Promise<{ imported: CheckSummary[]; message: string; preview: CsvPreviewResult }> {
+    return requestJson<{ imported: CheckSummary[]; message: string; preview: CsvPreviewResult }>(
+      "/api/checks/generated",
+      { method: "POST", body: "{}", signal },
+    );
+  },
+
   importCsv(
     body: {
       cardsCsv: string;

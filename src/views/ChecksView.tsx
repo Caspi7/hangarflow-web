@@ -15,6 +15,11 @@ interface ChecksViewProps {
   onSelectCheck: (checkId: string) => void;
   onOpenPlanning: (checkId: string) => void;
   onLoadDemo: () => void;
+  onLoadGenerated: () => Promise<{
+    preview: CsvPreviewResult;
+    imported: CheckSummary[];
+    message: string;
+  } | null>;
   onImportCsv: (payload: {
     cardsCsv: string;
     depsCsv?: string;
@@ -31,6 +36,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
   onSelectCheck,
   onOpenPlanning,
   onLoadDemo,
+  onLoadGenerated,
   onImportCsv,
 }) => {
   const [sortKey, setSortKey] = useState<string>("startDate");
@@ -123,6 +129,15 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
           `${res.imported.length} check(s) succesvol geïmporteerd naar de database.`,
         );
       }
+    }
+  };
+
+  const runLoadGenerated = async () => {
+    setImportMessage(null);
+    const res = await onLoadGenerated();
+    if (res) {
+      setPreview(res.preview);
+      setImportMessage(res.message);
     }
   };
 
@@ -261,7 +276,9 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
           {checks.length === 0 ? (
             <div className="readonly-box muted-text">
               Nog geen checks in de database. Klik rechts op{" "}
-              <strong>Laad Demo (seed=42)</strong> of importeer CSV-bestanden.
+              <strong>Laad Demo (seed=42)</strong>,{" "}
+              <strong>Laad Standaard Dataset (seed=2026)</strong> of importeer
+              CSV-bestanden.
             </div>
           ) : (
             checks.map((c) => {
@@ -367,6 +384,16 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               >
                 <FluentIcon name="drive" size={14} />
                 <span>Laad Demo (seed=42)</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-teal"
+                disabled={busy}
+                title="Importeert de meegeleverde synthetische CSV's uit data/generated/ (6 checks, 216 taakkaarten, 5 afgerond + 1 open) via dezelfde importpipeline."
+                onClick={() => void runLoadGenerated()}
+              >
+                <FluentIcon name="model" size={14} tint="teal" />
+                <span>Laad Standaard Dataset (seed=2026)</span>
               </button>
             </div>
           </div>
@@ -527,7 +554,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
             sortKey={sortKey}
             sortAsc={sortAsc}
             onSortChange={handleSort}
-            emptyText="Nog geen checks geladen. Klik op 'Laad Demo (seed=42)'."
+            emptyText="Nog geen checks geladen. Klik op 'Laad Demo (seed=42)' of 'Laad Standaard Dataset (seed=2026)'."
           />
         </div>
       </div>
