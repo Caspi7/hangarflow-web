@@ -4,7 +4,7 @@
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.mjs": {
+    "api/index.ts": {
       "includeFiles": "{data/demo/**,data/generated/**,db/migrations/**}"
     }
   },

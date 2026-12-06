@@ -9,7 +9,7 @@
     "dev": "vite",
     "dev:full": "netlify dev",
     "build": "tsc --noEmit && vite build",
-    "build:vercel": "tsc --noEmit && vite build && esbuild server/vercel-entry.ts --bundle --platform=node --format=esm --outfile=api/index.mjs --packages=external",
+    "build:vercel": "tsc --noEmit && vite build && esbuild server/vercel-entry.ts --bundle --platform=node --format=esm --outfile=api/_bundle.mjs --packages=external",
     "preview": "vite preview",
     "test": "vitest run",
     "db:migrate": "tsx db/migrate.ts"
