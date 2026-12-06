@@ -1434,10 +1434,32 @@ body,
   cursor: pointer;
 }
 
-.gantt-phase {
-  grid-template-columns: 12px minmax(0, 1fr) auto;
+.gantt-phase-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: var(--gantt-row-height);
+  border-bottom: 1px solid var(--border);
   background: var(--surface-alt);
+}
+
+.gantt-phase {
+  grid-template-columns: 12px minmax(0, 1fr);
+  height: 100%;
+  border: 0;
+  background: transparent;
   font-weight: 700;
+}
+
+.gantt-phase-label {
+  display: grid;
+  line-height: 1.15;
+}
+
+.gantt-phase-limit.btn-sm {
+  margin-right: 4px;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 .gantt-phase[aria-expanded="true"] .gantt-chevron {

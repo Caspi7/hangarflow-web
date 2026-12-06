@@ -21,7 +21,7 @@ const SHIFTS = [
 const DEFAULT_ZOOM = 24;
 const MIN_ZOOM = 14;
 const MAX_ZOOM = 44;
-const PHASE_LIMIT = 250;
+const PHASE_LIMIT = 35;
 const ROW_HEIGHT = 34;
 const BAR_HEIGHT = 18;
 const LEFT_GUTTER = 18;
@@ -41,6 +41,8 @@ interface GanttPhase {
   name: string;
   tasks: GanttTask[];
   total: number;
+  criticalCount: number;
+  canShowAll: boolean;
   start: number;
   finish: number;
   milestoneId: string | undefined;
@@ -93,12 +95,12 @@ export function GanttChart({
   selectedCardId,
   onSelectCard,
 }: GanttChartProps) {
-  const [focusOverride, setFocusOverride] = useState<boolean | null>(null);
+  const [focused, setFocused] = useState(false);
   const [pixelsPerShift, setPixelsPerShift] = useState(DEFAULT_ZOOM);
   const [collapsedPhases, setCollapsedPhases] = useState<Set<string>>(() => new Set());
+  const [uncappedPhases, setUncappedPhases] = useState<Set<string>>(() => new Set());
   const viewportRef = useRef<HTMLDivElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
-  const focused = focusOverride ?? (cards.length > 180);
 
   const phases = useMemo(() => {
     const groups = new Map<string, GanttTask[]>();
@@ -106,8 +108,6 @@ export function GanttChart({
       const metric = cpm.byCardId[card.cardId];
       const critical = metric?.isCritical ?? card.isCriticalPath;
       const modelMoved = modelMovedCardIds.has(card.cardId) || Boolean(metric?.isModelMoved);
-      if (focused && !critical && !modelMoved) continue;
-
       const start = metric?.earliestStartShift ?? card.displayedShift;
       const finish = metric?.earliestFinishShift ?? start + card.durationShifts - 1;
       const task = {
@@ -128,7 +128,24 @@ export function GanttChart({
       const group = groups.get(name);
       if (!group) return [];
       group.sort((a, b) => a.start - b.start || a.card.taskCode.localeCompare(b.card.taskCode));
-      const tasks = focused ? group : group.slice(0, PHASE_LIMIT);
+      const priorityTasks = group.filter((task) => task.critical || task.modelMoved);
+      const criticalCount = priorityTasks.filter((task) => task.critical).length;
+      const canShowAll = group.length > Math.max(PHASE_LIMIT, priorityTasks.length);
+      let tasks = focused ? priorityTasks : group;
+      if (!focused && canShowAll && !uncappedPhases.has(name)) {
+        let normalSlots = PHASE_LIMIT - priorityTasks.length;
+        tasks = [];
+        for (const task of group) {
+          if (task.critical || task.modelMoved) {
+            tasks.push(task);
+          } else if (normalSlots > 0) {
+            tasks.push(task);
+            normalSlots--;
+          }
+        }
+      }
+      if (!tasks.length) return [];
+
       let start = Infinity;
       let finish = 0;
       let milestone: GanttTask | undefined;
@@ -137,9 +154,12 @@ export function GanttChart({
         finish = Math.max(finish, task.finish);
         if (task.critical && (!milestone || task.finish >= milestone.finish)) milestone = task;
       }
-      return [{ name, tasks, total: group.length, start, finish, milestoneId: milestone?.card.cardId }];
+      return [{
+        name, tasks, total: group.length, criticalCount, canShowAll,
+        start, finish, milestoneId: milestone?.card.cardId,
+      }];
     });
-  }, [cards, cpm.byCardId, focused, modelMovedCardIds]);
+  }, [cards, cpm.byCardId, focused, modelMovedCardIds, uncappedPhases]);
 
   const { rows, taskRows } = useMemo(() => {
     const rows: GanttRow[] = [];
@@ -204,6 +224,9 @@ export function GanttChart({
   const timeWidth = dayCount * SHIFTS.length * pixelsPerShift;
   const plotWidth = LEFT_GUTTER + timeWidth + 232;
   const plotHeight = DELIVERY_STRIP_HEIGHT + rows.length * ROW_HEIGHT;
+  const uncappablePhases = phases.filter((phase) => phase.canShowAll);
+  const hasCollapsedPhase = phases.some((phase) => collapsedPhases.has(phase.name));
+  const showingAllRows = !hasCollapsedPhase && uncappablePhases.every((phase) => uncappedPhases.has(phase.name));
 
   const togglePhase = (name: string) => {
     setCollapsedPhases((previous) => {
@@ -212,6 +235,20 @@ export function GanttChart({
       else next.add(name);
       return next;
     });
+  };
+
+  const togglePhaseLimit = (name: string) => {
+    setUncappedPhases((previous) => {
+      const next = new Set(previous);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
+
+  const toggleAllRows = () => {
+    setUncappedPhases(new Set(showingAllRows ? [] : uncappablePhases.map((phase) => phase.name)));
+    if (!showingAllRows) setCollapsedPhases(new Set());
   };
 
   const scrollToDelivery = () => {
@@ -227,10 +264,16 @@ export function GanttChart({
     <section className="gantt-shell" aria-label="Gantt (Kritiek pad)">
       <div className="gantt-toolbar">
         <label className="gantt-toggle">
-          <input type="checkbox" checked={focused} onChange={(event) => setFocusOverride(event.target.checked)} />
+          <input type="checkbox" checked={focused} onChange={(event) => setFocused(event.target.checked)} />
           Alleen kritiek pad &amp; model
         </label>
         <div className="gantt-controls">
+          {!focused && (uncappablePhases.length > 0 || hasCollapsedPhase) && (
+            <button type="button" className={`btn btn-sm${showingAllRows ? " btn-accent" : ""}`}
+              aria-pressed={showingAllRows} onClick={toggleAllRows}>
+              Alle rijen
+            </button>
+          )}
           <div className="gantt-zoom" role="group" aria-label="Tijdlijnzoom">
             <button type="button" className="btn btn-sm" aria-label="Uitzoomen" disabled={pixelsPerShift === MIN_ZOOM}
               onClick={() => setPixelsPerShift((current) => Math.max(MIN_ZOOM, current - 4))}>−</button>
@@ -271,15 +314,25 @@ export function GanttChart({
               if (row.kind === "phase") {
                 const { phase } = row;
                 const expanded = !collapsedPhases.has(phase.name);
+                const uncapped = uncappedPhases.has(phase.name);
                 return (
-                  <button type="button" key={`phase-${phase.name}`} className="gantt-row gantt-phase"
-                    aria-expanded={expanded} onClick={() => togglePhase(phase.name)}>
-                    <FluentIcon name="arrow-right" size={12} className="gantt-chevron" />
-                    <span className="gantt-row-title" title={phase.name}>{phase.name}</span>
-                    <span className="gantt-phase-count">
-                      {phase.tasks.length === phase.total ? phase.total : `${phase.tasks.length} / ${phase.total}`} taken
-                    </span>
-                  </button>
+                  <div key={`phase-${phase.name}`} className="gantt-phase-row">
+                    <button type="button" className="gantt-row gantt-phase"
+                      aria-expanded={expanded} onClick={() => togglePhase(phase.name)}>
+                      <FluentIcon name="arrow-right" size={12} className="gantt-chevron" />
+                      <span className="gantt-phase-label">
+                        <span className="gantt-row-title" title={phase.name}>{phase.name}</span>
+                        <span className="gantt-phase-count">{phase.total} taken ({phase.criticalCount} kritiek)</span>
+                      </span>
+                    </button>
+                    {!focused && expanded && phase.canShowAll && (
+                      <button type="button" className="btn btn-sm gantt-phase-limit"
+                        aria-label={uncapped ? `Toon minder taken in ${phase.name}` : `Toon alle ${phase.total} taken in ${phase.name}`}
+                        onClick={() => togglePhaseLimit(phase.name)}>
+                        {uncapped ? "Toon minder" : `Toon alle ${phase.total}`}
+                      </button>
+                    )}
+                  </div>
                 );
               }
               const { card, critical, modelMoved } = row.task;
