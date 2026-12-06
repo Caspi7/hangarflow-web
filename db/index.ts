@@ -24,8 +24,13 @@ export function getDbMode(): DbMode {
 }
 
 async function openConnection(databaseUrl: string | undefined): Promise<Connection> {
+  const isServerless = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   if (databaseUrl) {
-    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const pool = new pg.Pool({
+      connectionString: databaseUrl,
+      max: isServerless ? 2 : 10,
+      idleTimeoutMillis: 10_000,
+    });
     return {
       db: drizzlePostgres(pool, { schema }),
       async applySchema(ddl) {
@@ -57,7 +62,6 @@ async function openConnection(databaseUrl: string | undefined): Promise<Connecti
     import("drizzle-orm/pglite"),
   ]);
   const inMemory = process.env.NODE_ENV === "test" || process.env.VITEST !== undefined;
-  const isServerless = Boolean(process.env.NETLIFY || process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   const dataDir = inMemory
     ? "memory://"
     : isServerless
