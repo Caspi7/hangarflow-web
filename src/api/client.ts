@@ -117,20 +117,38 @@ export const api = {
 
   loadDemo(
     signal?: AbortSignal,
-  ): Promise<{ imported: CheckSummary[]; message: string }> {
-    return requestJson<{ imported: CheckSummary[]; message: string }>(
-      "/api/checks/demo",
-      { method: "POST", body: "{}", signal },
-    );
+  ): Promise<{
+    imported: CheckSummary[];
+    message: string;
+    preview: CsvPreviewResult;
+    files: {
+      cardsFileName: string;
+      cardsCsv: string;
+      depsFileName: string;
+      depsCsv: string;
+      reviewsFileName: string;
+      reviewsCsv: string;
+    };
+  }> {
+    return requestJson("/api/checks/demo", { method: "POST", body: "{}", signal });
   },
 
   loadGenerated(
     signal?: AbortSignal,
-  ): Promise<{ imported: CheckSummary[]; message: string; preview: CsvPreviewResult }> {
-    return requestJson<{ imported: CheckSummary[]; message: string; preview: CsvPreviewResult }>(
-      "/api/checks/generated",
-      { method: "POST", body: "{}", signal },
-    );
+  ): Promise<{
+    imported: CheckSummary[];
+    message: string;
+    preview: CsvPreviewResult;
+    files: {
+      cardsFileName: string;
+      cardsCsv: string;
+      depsFileName: string;
+      depsCsv: string;
+      reviewsFileName: string;
+      reviewsCsv: string;
+    };
+  }> {
+    return requestJson("/api/checks/generated", { method: "POST", body: "{}", signal });
   },
 
   importCsv(

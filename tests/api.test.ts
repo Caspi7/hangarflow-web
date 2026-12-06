@@ -217,12 +217,22 @@ it("allows a planner to list checks but forbids training and freezing", async ()
 
 it("loads the bundled synthetic dataset via /api/checks/generated, trains the model, and scores the open check", async () => {
   const cookie = await login("lead");
-  const { imported, preview } = await call<{
+  const { imported, preview, files } = await call<{
     imported: CheckSummary[];
     preview: CsvPreviewResult;
+    files: {
+      cardsFileName: string;
+      depsFileName: string;
+      reviewsFileName: string;
+    };
   }>(checksHandler, "POST", "/api/checks/generated", 201, cookie);
 
   expect(imported).toHaveLength(6);
+  expect(files).toMatchObject({
+    cardsFileName: "voorlopige_taakkaarten.csv",
+    depsFileName: "voorlopige_afhankelijkheden.csv",
+    reviewsFileName: "leadreview_aanpassingen.csv",
+  });
   expect(preview).toMatchObject({
     isValid: true,
     totalCards: 216,

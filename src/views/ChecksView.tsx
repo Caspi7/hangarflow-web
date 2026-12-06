@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import type {
   CheckSummary,
   CsvPreviewResult,
@@ -8,18 +8,28 @@ import { DataGrid, type DataGridColumn } from "../components/DataGrid.tsx";
 import { FluentIcon } from "../components/FluentIcon.tsx";
 import { SemanticPill } from "../components/SemanticPill.tsx";
 
+interface LoadedDatasetPayload {
+  preview: CsvPreviewResult;
+  imported: CheckSummary[];
+  message: string;
+  files: {
+    cardsFileName: string;
+    cardsCsv: string;
+    depsFileName: string;
+    depsCsv: string;
+    reviewsFileName: string;
+    reviewsCsv: string;
+  };
+}
+
 interface ChecksViewProps {
   checks: CheckSummary[];
   activeCheckId: string | null;
   busy: boolean;
   onSelectCheck: (checkId: string) => void;
   onOpenPlanning: (checkId: string) => void;
-  onLoadDemo: () => void;
-  onLoadGenerated: () => Promise<{
-    preview: CsvPreviewResult;
-    imported: CheckSummary[];
-    message: string;
-  } | null>;
+  onLoadDemo: () => Promise<LoadedDatasetPayload | null>;
+  onLoadGenerated: () => Promise<LoadedDatasetPayload | null>;
   onImportCsv: (payload: {
     cardsCsv: string;
     depsCsv?: string;
@@ -50,6 +60,10 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
   const [reviewsFileName, setReviewsFileName] = useState<string>("");
   const [preview, setPreview] = useState<CsvPreviewResult | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+
+  const cardsInputRef = useRef<HTMLInputElement>(null);
+  const depsInputRef = useRef<HTMLInputElement>(null);
+  const reviewsInputRef = useRef<HTMLInputElement>(null);
 
   const activeCheck = useMemo(
     () => checks.find((c) => c.checkId === activeCheckId) ?? checks[0] ?? null,
@@ -132,13 +146,44 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
     }
   };
 
+  const assignSyntheticInputFile = (
+    input: HTMLInputElement | null,
+    fileName: string,
+    contents: string,
+  ) => {
+    if (!input || typeof DataTransfer === "undefined" || typeof File === "undefined") return;
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(new File([contents], fileName, { type: "text/csv" }));
+      input.files = dt.files;
+    } catch {
+      // Ignore if browser blocks programmatic FileList assignment
+    }
+  };
+
+  const applyLoadedDataset = (res: LoadedDatasetPayload | null) => {
+    if (!res) return;
+    setCardsCsv(res.files.cardsCsv);
+    setCardsFileName(res.files.cardsFileName);
+    setDepsCsv(res.files.depsCsv);
+    setDepsFileName(res.files.depsFileName);
+    setReviewsCsv(res.files.reviewsCsv);
+    setReviewsFileName(res.files.reviewsFileName);
+    assignSyntheticInputFile(cardsInputRef.current, res.files.cardsFileName, res.files.cardsCsv);
+    assignSyntheticInputFile(depsInputRef.current, res.files.depsFileName, res.files.depsCsv);
+    assignSyntheticInputFile(reviewsInputRef.current, res.files.reviewsFileName, res.files.reviewsCsv);
+    setPreview(res.preview);
+    setImportMessage(res.message);
+  };
+
+  const runLoadDemo = async () => {
+    setImportMessage(null);
+    applyLoadedDataset(await onLoadDemo());
+  };
+
   const runLoadGenerated = async () => {
     setImportMessage(null);
-    const res = await onLoadGenerated();
-    if (res) {
-      setPreview(res.preview);
-      setImportMessage(res.message);
-    }
+    applyLoadedDataset(await onLoadGenerated());
   };
 
   const checkColumns: DataGridColumn<CheckSummary>[] = [
@@ -380,7 +425,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 type="button"
                 className="btn btn-primary"
                 disabled={busy}
-                onClick={onLoadDemo}
+                onClick={() => void runLoadDemo()}
               >
                 <FluentIcon name="drive" size={14} />
                 <span>Laad Demo (seed=42)</span>
@@ -410,6 +455,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 1. Taakkaarten CSV (verplicht)
               </label>
               <input
+                ref={cardsInputRef}
                 id="csv-cards-input"
                 type="file"
                 accept=".csv,text/csv"
@@ -432,6 +478,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 2. Afhankelijkheden CSV (optioneel)
               </label>
               <input
+                ref={depsInputRef}
                 id="csv-deps-input"
                 type="file"
                 accept=".csv,text/csv"
@@ -454,6 +501,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
                 3. Leadreviews CSV (optioneel)
               </label>
               <input
+                ref={reviewsInputRef}
                 id="csv-reviews-input"
                 type="file"
                 accept=".csv,text/csv"

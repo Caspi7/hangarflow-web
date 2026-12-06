@@ -410,9 +410,21 @@ export const App: React.FC = () => {
     setSessionMessage(null);
   };
 
-  const handleLoadDemo = async () => {
+  const handleLoadDemo = async (): Promise<{
+    preview: CsvPreviewResult;
+    imported: CheckSummary[];
+    message: string;
+    files: {
+      cardsFileName: string;
+      cardsCsv: string;
+      depsFileName: string;
+      depsCsv: string;
+      reviewsFileName: string;
+      reviewsCsv: string;
+    };
+  } | null> => {
     try {
-      await startOperation(
+      return await startOperation(
         "Demodata (seed=42) laden in database...",
         "~2s",
         async (signal, setPct) => {
@@ -437,10 +449,16 @@ export const App: React.FC = () => {
             res.message ||
               `Demodata geladen: ${checksRes.checks.length} fictieve C-checks beschikbaar.`,
           );
+          return {
+            preview: res.preview,
+            imported: res.imported,
+            message: res.message,
+            files: res.files,
+          };
         },
       );
     } catch {
-      // Handled by startOperation
+      return null;
     }
   };
 
@@ -448,6 +466,14 @@ export const App: React.FC = () => {
     preview: CsvPreviewResult;
     imported: CheckSummary[];
     message: string;
+    files: {
+      cardsFileName: string;
+      cardsCsv: string;
+      depsFileName: string;
+      depsCsv: string;
+      reviewsFileName: string;
+      reviewsCsv: string;
+    };
   } | null> => {
     try {
       return await startOperation(
@@ -479,6 +505,7 @@ export const App: React.FC = () => {
             preview: res.preview,
             imported: res.imported,
             message: res.message,
+            files: res.files,
           };
         },
       );
@@ -1105,7 +1132,7 @@ export const App: React.FC = () => {
               void handleSelectCheck(id);
               setActiveTab("planning");
             }}
-            onLoadDemo={() => void handleLoadDemo()}
+            onLoadDemo={handleLoadDemo}
             onLoadGenerated={handleLoadGenerated}
             onImportCsv={handleImportCsv}
           />

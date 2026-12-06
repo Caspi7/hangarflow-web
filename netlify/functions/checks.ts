@@ -90,6 +90,14 @@ export default async function handler(req: Request): Promise<Response> {
           message: `Demo-dataset (seed=42, 100% fictief) geladen: ${imported.length} checks, ${preview.totalCards} taakkaarten.`,
           imported,
           preview,
+          files: {
+            cardsFileName: "cards.csv",
+            cardsCsv: demo.cardsCsv,
+            depsFileName: "dependencies.csv",
+            depsCsv: demo.depsCsv,
+            reviewsFileName: "reviews.csv",
+            reviewsCsv: demo.reviewsCsv,
+          },
         },
         201,
       );
@@ -111,6 +119,14 @@ export default async function handler(req: Request): Promise<Response> {
           message: `Standaard synthetische dataset (seed=2026) geladen: ${imported.length} checks, ${preview.totalCards} taakkaarten.`,
           imported,
           preview,
+          files: {
+            cardsFileName: "voorlopige_taakkaarten.csv",
+            cardsCsv: generated.cardsCsv,
+            depsFileName: "voorlopige_afhankelijkheden.csv",
+            depsCsv: generated.depsCsv,
+            reviewsFileName: "leadreview_aanpassingen.csv",
+            reviewsCsv: generated.reviewsCsv,
+          },
         },
         201,
       );
