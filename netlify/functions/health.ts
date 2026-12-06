@@ -17,7 +17,7 @@ export default async function handler(req: Request): Promise<Response> {
       version: APP_VERSION,
       dbMode: getDbMode(),
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
-      aiModel: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+      aiModel: process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
       activeModelVersion: activeModel?.version ?? null,
     };
     return jsonResponse(payload, 200);

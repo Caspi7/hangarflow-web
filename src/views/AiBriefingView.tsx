@@ -231,7 +231,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
                 <span className="kv-label">Kritiek pad</span>
                 <span className="mono">{activeCheck.criticalCount}</span>
                 <span className="kv-label">AI-model</span>
-                <span className="mono">{health?.aiModel ?? "gemini-2.5-flash"}</span>
+                <span className="mono">{health?.aiModel ?? "gemini-3.5-flash-lite"}</span>
               </div>
             ) : (
               <div className="muted-text" style={{ fontSize: 12 }}>
