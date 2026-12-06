@@ -2,6 +2,7 @@ import type { Config } from "@netlify/functions";
 import {
   deleteModelMutations,
   deleteMutationById,
+  createMutationsBatch,
   finalizeCheckReview,
   getActiveModelVersion,
   getCheckById,
@@ -73,8 +74,7 @@ export default async function handler(req: Request): Promise<Response> {
         mutations,
       });
 
-      for (const move of plannedMoves) {
-        await insertMutation({
+      await createMutationsBatch(plannedMoves.map((move) => ({
           checkId,
           version: check.activeVersion,
           cardId: move.cardId,
@@ -83,8 +83,7 @@ export default async function handler(req: Request): Promise<Response> {
           reason: move.reason,
           relatedCardId: move.relatedCardId,
           status: "model_applied",
-        });
-      }
+        })));
 
       const directCount = plannedMoves.filter((m) => !m.isCascade).length;
       const cascadeCount = plannedMoves.filter((m) => m.isCascade).length;

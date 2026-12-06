@@ -96,7 +96,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.3.2",
+    version: "2.4.0",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
@@ -206,8 +206,13 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 });
 
 it("allows any authenticated user (including planner) to train, freeze, and apply the model to planning", async () => {
-  const cookie = await login("planner");
-  await call(checksHandler, "POST", "/api/checks/reset", 201, cookie);
+  const plannerCookie = await login("planner");
+  await call(checksHandler, "POST", "/api/checks/reset", 403, plannerCookie);
+
+  const leadCookie = await login("lead");
+  await call(checksHandler, "POST", "/api/checks/reset", 201, leadCookie);
+
+  const cookie = plannerCookie;
 
   const { model } = await call<{ model: ModelVersionSummary }>(
     modelHandler, "POST", "/api/model/train", 201, cookie,

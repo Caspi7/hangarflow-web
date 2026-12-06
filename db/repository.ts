@@ -39,6 +39,88 @@ export interface UserSettings {
   autoUpdateCheck: boolean;
 }
 
+export type TrainingCheck = Awaited<ReturnType<typeof listChecks>>[number];
+
+export interface TrainingCheckInputRows {
+  check: TrainingCheck;
+  isFrozen: boolean;
+  cards: typeof taskCards.$inferSelect[];
+  dependencies: typeof dependencies.$inferSelect[];
+  reviews: (typeof reviews.$inferSelect & {
+    confidence: number;
+    suggestedDeltaShifts: number;
+    rationale: string;
+  })[];
+  mutations: typeof mutations.$inferSelect[];
+}
+
+function versionKey(checkId: string, version: number) {
+  return `${checkId}\u0000${version}`;
+}
+
+export async function getFrozenCheckVersions(
+  checksToCheck: readonly { checkId: string; activeVersion: number }[],
+): Promise<Set<string>> {
+  if (checksToCheck.length === 0) return new Set();
+  const checkIds = [...new Set(checksToCheck.map(({ checkId }) => checkId))];
+  const versions = [...new Set(checksToCheck.map(({ activeVersion }) => activeVersion))];
+  if (checkIds.length === 0 || versions.length === 0) return new Set();
+  const db = await ensureSchema();
+  const rows = await db.select({ checkId: reviews.checkId, version: reviews.version })
+    .from(reviews).where(and(
+      inArray(reviews.checkId, checkIds),
+      inArray(reviews.version, versions),
+      eq(reviews.status, "finalized"),
+    ));
+  const requested = new Set(checksToCheck.map(({ checkId, activeVersion }) => versionKey(checkId, activeVersion)));
+  return new Set(rows
+    .map(({ checkId, version }) => versionKey(checkId, version))
+    .filter((key) => requested.has(key)));
+}
+
+export async function loadTrainingInputsForChecks(
+  checksToLoad: readonly TrainingCheck[],
+): Promise<TrainingCheckInputRows[]> {
+  if (checksToLoad.length === 0) return [];
+  const checkIds = [...new Set(checksToLoad.map(({ checkId }) => checkId))];
+  const versions = [...new Set(checksToLoad.map(({ activeVersion }) => activeVersion))];
+  if (checkIds.length === 0 || versions.length === 0) return [];
+  const db = await ensureSchema();
+  const pairKeys = new Set(checksToLoad.map(({ checkId, activeVersion }) => versionKey(checkId, activeVersion)));
+  const pairMatch = (checkId: string, version: number) => pairKeys.has(versionKey(checkId, version));
+
+  const [frozenRows, cardRows, dependencyRows, reviewRows, mutationRows] = await Promise.all([
+    db.select({ checkId: reviews.checkId, version: reviews.version }).from(reviews).where(and(
+      inArray(reviews.checkId, checkIds), inArray(reviews.version, versions), eq(reviews.status, "finalized"),
+    )),
+    db.select().from(taskCards).where(and(inArray(taskCards.checkId, checkIds), inArray(taskCards.version, versions)))
+      .orderBy(taskCards.plannedStart, taskCards.cardId),
+    db.select().from(dependencies).where(and(inArray(dependencies.checkId, checkIds), inArray(dependencies.version, versions)))
+      .orderBy(dependencies.id),
+    db.select().from(reviews).where(and(inArray(reviews.checkId, checkIds), inArray(reviews.version, versions)))
+      .orderBy(reviews.id),
+    db.select().from(mutations).where(and(inArray(mutations.checkId, checkIds), inArray(mutations.version, versions)))
+      .orderBy(desc(mutations.id)),
+  ]);
+  const frozen = new Set(frozenRows
+    .filter(({ checkId, version }) => pairMatch(checkId, version))
+    .map(({ checkId, version }) => versionKey(checkId, version)));
+  const groups = new Map<string, Omit<TrainingCheckInputRows, "check">>();
+  for (const check of checksToLoad) {
+    groups.set(versionKey(check.checkId, check.activeVersion), {
+      isFrozen: frozen.has(versionKey(check.checkId, check.activeVersion)),
+      cards: [], dependencies: [], reviews: [], mutations: [],
+    });
+  }
+  for (const row of cardRows) if (pairMatch(row.checkId, row.version)) groups.get(versionKey(row.checkId, row.version))?.cards.push(row);
+  for (const row of dependencyRows) if (pairMatch(row.checkId, row.version)) groups.get(versionKey(row.checkId, row.version))?.dependencies.push(row);
+  for (const row of reviewRows) if (pairMatch(row.checkId, row.version)) groups.get(versionKey(row.checkId, row.version))?.reviews.push({
+    ...row, confidence: 1, suggestedDeltaShifts: row.newShift - row.oldShift, rationale: row.reason,
+  });
+  for (const row of mutationRows) if (pairMatch(row.checkId, row.version)) groups.get(versionKey(row.checkId, row.version))?.mutations.push(row);
+  return checksToLoad.map((check) => ({ check, ...groups.get(versionKey(check.checkId, check.activeVersion))! }));
+}
+
 function checkSummaries(db: Database) {
   return db.select({
     checkId: checks.checkId,
@@ -185,6 +267,18 @@ export async function insertMutation(
     createdAt: mutation.createdAt ?? new Date().toISOString(),
   }).returning();
   return inserted;
+}
+
+export async function createMutationsBatch(
+  rows: readonly (Omit<typeof mutations.$inferInsert, "id" | "createdAt"> & { createdAt?: string })[],
+) {
+  if (rows.length === 0) return [];
+  const db = await ensureSchema();
+  const now = new Date().toISOString();
+  return db.transaction(async (tx) => tx.insert(mutations).values(rows.map((row) => ({
+    ...row,
+    createdAt: row.createdAt ?? now,
+  }))).returning());
 }
 
 export async function deleteMutationById(id: number): Promise<boolean> {

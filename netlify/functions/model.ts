@@ -2,7 +2,7 @@ import type { Config } from "@netlify/functions";
 import {
   getActiveModelVersion,
   getCheckById,
-  isCheckFrozen,
+  loadTrainingInputsForChecks,
   listChecks,
   listModelVersions,
   loadDependencies,
@@ -48,23 +48,12 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/model/train") {
-      await requireAuth(req, ["lead", "admin"]);
+      await requireAuth(req, ["planner", "lead", "admin"]);
       const [checks, trainingSamples] = await Promise.all([
         listChecks(),
         loadLeadTrainingSamples(),
       ]);
-      const inputs: TrainingCheckInput[] = await Promise.all(
-        checks.map(async (check) => {
-          const [frozen, cards, dependencies, reviews, mutations] = await Promise.all([
-            isCheckFrozen(check.checkId, check.activeVersion),
-            loadTaskCards(check.checkId, check.activeVersion),
-            loadDependencies(check.checkId, check.activeVersion),
-            loadReviews(check.checkId, check.activeVersion),
-            loadMutations(check.checkId, check.activeVersion),
-          ]);
-          return { check, isFrozen: frozen, cards, dependencies, reviews, mutations };
-        }),
-      );
+      const inputs: TrainingCheckInput[] = await loadTrainingInputsForChecks(checks);
 
       const trained = trainModelFromChecks(inputs, trainingSamples);
       const saved = await saveModelVersion({

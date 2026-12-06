@@ -3,7 +3,7 @@ import {
   appendLeadTrainingSamples,
   clearDatasetData,
   clearLeadTrainingSamples,
-  isCheckFrozen,
+  getFrozenCheckVersions,
   listChecks,
   upsertImportedCheck,
 } from "../../db/repository.ts";
@@ -22,12 +22,11 @@ import {
 } from "./_shared.ts";
 
 async function enrichChecksWithFrozen(rows: CheckSummary[]): Promise<CheckSummary[]> {
-  return Promise.all(
-    rows.map(async (chk) => ({
-      ...chk,
-      isFrozen: await isCheckFrozen(chk.checkId, chk.activeVersion),
-    })),
-  );
+  const frozen = await getFrozenCheckVersions(rows);
+  return rows.map((chk) => ({
+    ...chk,
+    isFrozen: frozen.has(`${chk.checkId}\u0000${chk.activeVersion}`),
+  }));
 }
 
 async function importParsedDataset(

@@ -84,7 +84,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [shiftWindowStart, setShiftWindowStart] = useState<number>(1);
   const [expandAllCells, setExpandAllCells] = useState<boolean>(false);
-  const [expandedCells, setExpandedCells] = useState<Set<string>>(() => new Set());
+  const [expandedCellLimits, setExpandedCellLimits] = useState<Map<string, number>>(() => new Map());
+
+  useEffect(() => {
+    setExpandedCellLimits(new Map());
+  }, [activeCheckId]);
 
   const [sortKey, setSortKey] = useState<string>("displayedShift");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
@@ -156,14 +160,26 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   const jumpToBoardCard = (cardId: string, discipline: string, shift: number) => {
     const targetWindowStart = Math.floor((shift - 1) / SHIFT_WINDOW_SIZE) * SHIFT_WINDOW_SIZE + 1;
     setShiftWindowStart(Math.max(1, targetWindowStart));
-    setExpandedCells((prev) => {
-      const next = new Set(prev);
-      next.add(`${discipline}::${shift}`);
+    setExpandedCellLimits((prev) => {
+      const next = new Map(prev);
+      const cellKey = `${discipline}::${shift}`;
+      next.set(cellKey, Math.max(prev.get(cellKey) ?? 0, 50));
       return next;
     });
     setViewMode("board");
     onSelectCard(cardId);
   };
+
+  const searchTextByCardId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of cards) {
+      map.set(
+        c.cardId,
+        `${c.cardId} ${c.taskCode} ${c.title} ${c.workArea} ${c.phase} ${c.discipline} ${c.ataZone}`.toLowerCase(),
+      );
+    }
+    return map;
+  }, [cards]);
 
   const phases = useMemo(
     () => Array.from(new Set(cards.map((c) => c.phase))).sort(),
@@ -178,7 +194,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     const q = search.trim().toLowerCase();
     return cards.filter((c) => {
       if (q) {
-        const hay = `${c.cardId} ${c.taskCode} ${c.title} ${c.workArea} ${c.phase} ${c.discipline} ${c.ataZone}`.toLowerCase();
+        const hay = searchTextByCardId.get(c.cardId) ?? "";
         if (!hay.includes(q)) return false;
       }
       if (disciplineFilter && c.discipline !== disciplineFilter) return false;
@@ -193,7 +209,15 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       if (statusFilter === "Kritiek pad" && !isCriticalCard(c)) return false;
       return true;
     });
-  }, [cards, search, disciplineFilter, phaseFilter, workAreaFilter, taskTypeFilter, materialFilter, statusFilter, modelMovedCardIds, isCriticalCard]);
+  }, [cards, search, searchTextByCardId, disciplineFilter, phaseFilter, workAreaFilter, taskTypeFilter, materialFilter, statusFilter, modelMovedCardIds, isCriticalCard]);
+
+  const filteredCountByDiscipline = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of filteredCards) {
+      counts.set(c.discipline, (counts.get(c.discipline) ?? 0) + 1);
+    }
+    return counts;
+  }, [filteredCards]);
 
   const jumpToCriticalCard = (card: BoardCardView) => {
     if (!filteredCards.includes(card)) {
@@ -240,11 +264,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
   const selectedCard = useMemo(
     () =>
-      cards.find((c) => c.cardId === selectedCardId) ??
+      (selectedCardId ? cardsById.get(selectedCardId) : undefined) ??
       filteredCards[0] ??
       cards[0] ??
       null,
-    [cards, filteredCards, selectedCardId],
+    [cardsById, cards, filteredCards, selectedCardId],
   );
   const metric = cpm.ok && selectedCard ? cpm.byCardId[selectedCard.cardId] : undefined;
 
@@ -1081,7 +1105,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                           <td className="board-area-cell">
                             <div style={{ fontWeight: 700 }}>{disc}</div>
                             <div className="muted-text" style={{ fontSize: 11 }}>
-                              {filteredCards.filter((c) => c.discipline === disc).length} taken
+                              {filteredCountByDiscipline.get(disc) ?? 0} taken
                             </div>
                           </td>
                           {visibleShifts.map((shift) => {
@@ -1089,8 +1113,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                             const cellCards = cardsByDisciplineShift.get(cellKey) ?? [];
                             const totalHours = cellCards.reduce((sum, c) => sum + c.estimatedHours, 0);
                             const modelCount = cellCards.filter((c) => modelMovedCardIds.has(c.cardId)).length;
-                            const isExpanded = expandAllCells || expandedCells.has(cellKey);
-                            const visibleCellCards = isExpanded ? cellCards : cellCards.slice(0, 3);
+                            const cellLimit = Math.max(
+                              expandAllCells ? 25 : 3,
+                              expandedCellLimits.get(cellKey) ?? 0,
+                            );
+                            const visibleCellCards = cellCards.slice(0, cellLimit);
                             const hiddenCount = Math.max(0, cellCards.length - visibleCellCards.length);
                             const overCapacity = totalHours > SHIFT_CAPACITY_HOURS;
                             return (
@@ -1162,9 +1189,9 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     type="button"
                                     className="board-cell-more-btn"
                                     onClick={() =>
-                                      setExpandedCells((prev) => {
-                                        const next = new Set(prev);
-                                        next.add(cellKey);
+                                      setExpandedCellLimits((prev) => {
+                                        const next = new Map(prev);
+                                        next.set(cellKey, cellLimit + 50);
                                         return next;
                                       })
                                     }
@@ -1184,16 +1211,8 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             </>
           ) : (
             <div className="col-gap-7" style={{ flex: 1, minHeight: 0 }}>
-              {sortedCards.length > 300 && (
-                <div className="banner banner-info">
-                  <FluentIcon name="notes" size={13} />
-                  <span>
-                    Lijstweergave toont de eerste 300 van {sortedCards.length} gefilterde taakkaarten voor snelle weergave. Gebruik de zoekbalk of filters om te verfijnen.
-                  </span>
-                </div>
-              )}
               <DataGrid
-                rows={sortedCards.slice(0, 300)}
+                rows={sortedCards}
                 columns={listColumns}
                 rowKey={(c) => c.cardId}
                 selectedKey={selectedCard?.cardId ?? null}
@@ -1202,6 +1221,12 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 sortAsc={sortAsc}
                 onSortChange={handleSort}
                 emptyText="Geen taakkaarten gevonden voor deze selectie."
+                pagination={{
+                  defaultPageSize: 100,
+                  pageSizeOptions: [50, 100, 250, 500],
+                  itemLabel: "kaarten",
+                  resetKey: `${activeCheckId ?? ""}|${search}|${disciplineFilter}|${phaseFilter}|${workAreaFilter}|${taskTypeFilter}|${materialFilter}|${statusFilter}`,
+                }}
               />
             </div>
           )}

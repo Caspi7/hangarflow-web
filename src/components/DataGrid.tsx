@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 
 export interface DataGridColumn<T> {
   key: string;
@@ -8,6 +8,13 @@ export interface DataGridColumn<T> {
   sortable?: boolean;
   sortValue?: (row: T) => string | number;
   render: (row: T, index: number) => React.ReactNode;
+}
+
+export interface DataGridPagination {
+  pageSizeOptions?: readonly number[];
+  defaultPageSize?: number;
+  itemLabel?: string;
+  resetKey?: string | number;
 }
 
 interface DataGridProps<T> {
@@ -21,7 +28,10 @@ interface DataGridProps<T> {
   sortAsc?: boolean;
   onSortChange?: (key: string) => void;
   emptyText?: string;
+  pagination?: DataGridPagination;
 }
+
+const DEFAULT_PAGE_SIZES = [50, 100, 250, 500] as const;
 
 export function DataGrid<T>({
   rows,
@@ -34,8 +44,25 @@ export function DataGrid<T>({
   sortAsc = true,
   onSortChange,
   emptyText = "Geen regels om weer te geven.",
+  pagination,
 }: DataGridProps<T>) {
-  return (
+  const pageSizeOptions = pagination?.pageSizeOptions ?? DEFAULT_PAGE_SIZES;
+  const [pageSize, setPageSize] = useState<number>(
+    pagination?.defaultPageSize ?? pageSizeOptions[0] ?? 100,
+  );
+  const [page, setPage] = useState<number>(1);
+
+  useEffect(() => {
+    setPage(1);
+  }, [pagination?.resetKey, sortKey, sortAsc]);
+
+  const totalPages = pagination ? Math.max(1, Math.ceil(rows.length / pageSize)) : 1;
+  const safePage = pagination ? Math.min(page, totalPages) : 1;
+  const startIdx = pagination ? (safePage - 1) * pageSize : 0;
+  const endIdx = pagination ? Math.min(rows.length, startIdx + pageSize) : rows.length;
+  const visibleRows = pagination ? rows.slice(startIdx, endIdx) : rows;
+
+  const table = (
     <div className="data-grid-wrap">
       <table className="data-grid">
         <thead>
@@ -64,7 +91,7 @@ export function DataGrid<T>({
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
+          {visibleRows.length === 0 ? (
             <tr>
               <td
                 colSpan={columns.length}
@@ -79,7 +106,8 @@ export function DataGrid<T>({
               </td>
             </tr>
           ) : (
-            rows.map((row, idx) => {
+            visibleRows.map((row, localIdx) => {
+              const idx = startIdx + localIdx;
               const key = rowKey(row, idx);
               const isSelected = selectedKey != null && selectedKey === key;
               return (
@@ -103,6 +131,86 @@ export function DataGrid<T>({
           )}
         </tbody>
       </table>
+    </div>
+  );
+
+  if (!pagination) {
+    return table;
+  }
+
+  return (
+    <div className="data-grid-paginated">
+      {table}
+      {rows.length > 0 && (
+        <div className="data-grid-pager">
+          <span className="muted-text" style={{ fontSize: 12 }}>
+            {startIdx + 1}–{endIdx} van {rows.length} {pagination.itemLabel ?? "regels"}
+          </span>
+          <div className="row-gap-6">
+            <label className="muted-text" style={{ fontSize: 12 }}>
+              Per pagina:
+            </label>
+            <select
+              className="select select-sm"
+              aria-label="Aantal per pagina"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+            >
+              {pageSizeOptions.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={safePage <= 1}
+              onClick={() => setPage(1)}
+              title="Eerste pagina"
+              aria-label="Eerste pagina"
+            >
+              «
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, Math.min(p, totalPages) - 1))}
+              title="Vorige pagina"
+              aria-label="Vorige pagina"
+            >
+              Vorige
+            </button>
+            <span className="mono" style={{ fontSize: 12 }}>
+              {safePage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              title="Volgende pagina"
+              aria-label="Volgende pagina"
+            >
+              Volgende
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage(totalPages)}
+              title="Laatste pagina"
+              aria-label="Laatste pagina"
+            >
+              »
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

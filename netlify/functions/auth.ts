@@ -100,10 +100,11 @@ export default async function handler(req: Request): Promise<Response> {
         throw new HttpError(409, `Gebruikersnaam '${body.username}' bestaat al.`);
       }
 
+      const caller = await getAuthenticatedUser(req);
       const created = await createUser({
         username: body.username,
         displayName: body.displayName,
-        role: body.role,
+        role: caller?.role === "lead" || caller?.role === "admin" ? body.role : "planner",
         passwordHash: hashPassword(body.password),
       });
 

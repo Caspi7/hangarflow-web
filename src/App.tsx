@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type {
   AiAdviceResponse,
   AiAuditLog,
@@ -17,14 +17,36 @@ import type {
 import { api, ApiError } from "./api/client.ts";
 import { AppLogo, FluentIcon, type IconName, type IconTint } from "./components/FluentIcon.tsx";
 import { LoginView } from "./components/LoginView.tsx";
-import { AboutModal, HelpGuideModal, SettingsModal } from "./components/Modals.tsx";
 import { SemanticPill } from "./components/SemanticPill.tsx";
-import { AiBriefingView } from "./views/AiBriefingView.tsx";
-import { ChecksView } from "./views/ChecksView.tsx";
-import { DebugView } from "./views/DebugView.tsx";
-import { ModelView } from "./views/ModelView.tsx";
-import { PlanningView } from "./views/PlanningView.tsx";
-import { ReviewPointsView } from "./views/ReviewPointsView.tsx";
+import { ModalFallback, ViewFallback } from "./components/SuspenseFallback.tsx";
+
+const ChecksView = lazy(() =>
+  import("./views/ChecksView.tsx").then((m) => ({ default: m.ChecksView })),
+);
+const PlanningView = lazy(() =>
+  import("./views/PlanningView.tsx").then((m) => ({ default: m.PlanningView })),
+);
+const ReviewPointsView = lazy(() =>
+  import("./views/ReviewPointsView.tsx").then((m) => ({ default: m.ReviewPointsView })),
+);
+const ModelView = lazy(() =>
+  import("./views/ModelView.tsx").then((m) => ({ default: m.ModelView })),
+);
+const AiBriefingView = lazy(() =>
+  import("./views/AiBriefingView.tsx").then((m) => ({ default: m.AiBriefingView })),
+);
+const DebugView = lazy(() =>
+  import("./views/DebugView.tsx").then((m) => ({ default: m.DebugView })),
+);
+const AboutModal = lazy(() =>
+  import("./components/Modals.tsx").then((m) => ({ default: m.AboutModal })),
+);
+const SettingsModal = lazy(() =>
+  import("./components/Modals.tsx").then((m) => ({ default: m.SettingsModal })),
+);
+const HelpGuideModal = lazy(() =>
+  import("./components/Modals.tsx").then((m) => ({ default: m.HelpGuideModal })),
+);
 
 type TabId = "checks" | "planning" | "reviews" | "model" | "ai" | "debug";
 
@@ -143,7 +165,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.3.2 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.4.0 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -853,7 +875,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.3.2</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.4.0</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>
@@ -878,10 +900,10 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title={`HangarFlow Web v${health?.version ?? "2.3.2"}`}>
+        <div className="cmd-brand-badge" title={`HangarFlow Web v${health?.version ?? "2.4.0"}`}>
           <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v{health?.version ?? "2.3.2"}</span>
+          <span className="cmd-brand-version">v{health?.version ?? "2.4.0"}</span>
         </div>
 
         {/* 1. Primary CTA: Reset naar standaard dataset */}
@@ -904,33 +926,7 @@ export const App: React.FC = () => {
         {/* 2. 6 Domain Tabs */}
         {DOMAIN_TABS.map((tab) => {
           const isActive = activeTab === tab.id;
-          if (!authChecked) {
-    return (
-      <div className="login-shell">
-        <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
-          <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.3.2</div>
-          <div className="muted-text" style={{ fontSize: 12.5 }}>
-            Sessie controleren...
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!authUser) {
-    return (
-      <LoginView
-        themeMode={themeMode}
-        themeLabel={THEME_LABELS[themeMode]}
-        initialMessage={sessionMessage}
-        onCycleTheme={cycleTheme}
-        onAuthenticated={(user) => void handleAuthenticated(user)}
-      />
-    );
-  }
-
-  return (
+          return (
             <button
               key={tab.id}
               type="button"
@@ -1104,101 +1100,103 @@ export const App: React.FC = () => {
 
       {/* Band 3: Split-Card Workspace */}
       <main className="workspace">
-        {activeTab === "checks" && (
-          <ChecksView
-            checks={checks}
-            activeCheckId={activeCheckId}
-            busy={busy}
-            onSelectCheck={(id) => void handleSelectCheck(id)}
-            onOpenPlanning={(id) => {
-              void handleSelectCheck(id);
-              setActiveTab("planning");
-            }}
-            onFetchExampleFiles={handleFetchExampleFiles}
-            onResetDataset={handleResetDataset}
-            onClearDataset={handleClearDataset}
-            onImportCsv={handleImportCsv}
-          />
-        )}
+        <Suspense fallback={<ViewFallback label="Tabblad laden..." />}>
+          {activeTab === "checks" && (
+            <ChecksView
+              checks={checks}
+              activeCheckId={activeCheckId}
+              busy={busy}
+              onSelectCheck={(id) => void handleSelectCheck(id)}
+              onOpenPlanning={(id) => {
+                void handleSelectCheck(id);
+                setActiveTab("planning");
+              }}
+              onFetchExampleFiles={handleFetchExampleFiles}
+              onResetDataset={handleResetDataset}
+              onClearDataset={handleClearDataset}
+              onImportCsv={handleImportCsv}
+            />
+          )}
 
-        {activeTab === "planning" && (
-          <PlanningView
-            checks={checks}
-            activeCheckId={activeCheckId}
-            checkDetail={checkDetail}
-            activeModelVersion={activeModelVersion}
-            selectedCardId={selectedCardId}
-            busy={busy}
-            onSelectCheck={(id) => void handleSelectCheck(id)}
-            onSelectCard={(cardId) => setSelectedCardId(cardId)}
-            onMoveCard={handleMoveCard}
-            onUndoMove={handleUndoMove}
-            onFreezeCheck={handleFreezeCheck}
-            onApplyModel={handleApplyModel}
-            onRevertModel={handleRevertModel}
-            onRequestAiAdvice={handleRequestAiAdvice}
-          />
-        )}
+          {activeTab === "planning" && (
+            <PlanningView
+              checks={checks}
+              activeCheckId={activeCheckId}
+              checkDetail={checkDetail}
+              activeModelVersion={activeModelVersion}
+              selectedCardId={selectedCardId}
+              busy={busy}
+              onSelectCheck={(id) => void handleSelectCheck(id)}
+              onSelectCard={(cardId) => setSelectedCardId(cardId)}
+              onMoveCard={handleMoveCard}
+              onUndoMove={handleUndoMove}
+              onFreezeCheck={handleFreezeCheck}
+              onApplyModel={handleApplyModel}
+              onRevertModel={handleRevertModel}
+              onRequestAiAdvice={handleRequestAiAdvice}
+            />
+          )}
 
-        {activeTab === "reviews" && (
-          <ReviewPointsView
-            checks={checks}
-            activeCheckId={activeCheckId}
-            modelVersion={scoresModelVersion}
-            scores={scores}
-            busy={busy}
-            onSelectCheck={(id) => void handleSelectCheck(id)}
-            onRefreshScores={(id) => void handleRefreshScores(id)}
-            onOpenCardInPlanning={(checkId, cardId) => {
-              if (checkId !== activeCheckId) {
-                void handleSelectCheck(checkId);
-              }
-              setSelectedCardId(cardId);
-              setActiveTab("planning");
-            }}
-            onRequestAiAdvice={handleRequestAiAdvice}
-          />
-        )}
+          {activeTab === "reviews" && (
+            <ReviewPointsView
+              checks={checks}
+              activeCheckId={activeCheckId}
+              modelVersion={scoresModelVersion}
+              scores={scores}
+              busy={busy}
+              onSelectCheck={(id) => void handleSelectCheck(id)}
+              onRefreshScores={(id) => void handleRefreshScores(id)}
+              onOpenCardInPlanning={(checkId, cardId) => {
+                if (checkId !== activeCheckId) {
+                  void handleSelectCheck(checkId);
+                }
+                setSelectedCardId(cardId);
+                setActiveTab("planning");
+              }}
+              onRequestAiAdvice={handleRequestAiAdvice}
+            />
+          )}
 
-        {activeTab === "model" && (
-          <ModelView
-            versions={modelVersions}
-            activeVersion={activeModelVersion}
-            latestReport={latestTrainReport}
-            busy={busy}
-            onTrainModel={() => void handleTrainModel()}
-            onPublishModel={(v) => void handlePublishModel(v)}
-            onRefreshModels={() => void handleRefreshModels()}
-          />
-        )}
+          {activeTab === "model" && (
+            <ModelView
+              versions={modelVersions}
+              activeVersion={activeModelVersion}
+              latestReport={latestTrainReport}
+              busy={busy}
+              onTrainModel={() => void handleTrainModel()}
+              onPublishModel={(v) => void handlePublishModel(v)}
+              onRefreshModels={() => void handleRefreshModels()}
+            />
+          )}
 
-        {activeTab === "ai" && (
-          <AiBriefingView
-            checks={checks}
-            activeCheckId={activeCheckId}
-            health={health}
-            busy={busy}
-            onSelectCheck={(id) => void handleSelectCheck(id)}
-            onGenerateBriefing={handleGenerateBriefing}
-          />
-        )}
+          {activeTab === "ai" && (
+            <AiBriefingView
+              checks={checks}
+              activeCheckId={activeCheckId}
+              health={health}
+              busy={busy}
+              onSelectCheck={(id) => void handleSelectCheck(id)}
+              onGenerateBriefing={handleGenerateBriefing}
+            />
+          )}
 
-        {activeTab === "debug" && (
-          <DebugView
-            checks={checks}
-            activeCheckId={activeCheckId}
-            defaultCardId={selectedCardId ?? checkDetail?.cards[0]?.cardId ?? null}
-            auditLogs={auditLogs}
-            posture={securityPosture}
-            health={health}
-            authUser={authUser}
-            themeMode={themeMode}
-            busy={busy}
-            onRefreshAudit={handleRefreshAudit}
-            onRefreshHealth={handleRefreshHealth}
-            onRunSecurityTestAdvice={handleRunSecurityTestAdvice}
-          />
-        )}
+          {activeTab === "debug" && (
+            <DebugView
+              checks={checks}
+              activeCheckId={activeCheckId}
+              defaultCardId={selectedCardId ?? checkDetail?.cards[0]?.cardId ?? null}
+              auditLogs={auditLogs}
+              posture={securityPosture}
+              health={health}
+              authUser={authUser}
+              themeMode={themeMode}
+              busy={busy}
+              onRefreshAudit={handleRefreshAudit}
+              onRefreshHealth={handleRefreshHealth}
+              onRunSecurityTestAdvice={handleRunSecurityTestAdvice}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Anchored Top-Right More (…) Popover */}
@@ -1261,25 +1259,27 @@ export const App: React.FC = () => {
       )}
 
       {/* Modals */}
-      {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}
+      <Suspense fallback={<ModalFallback />}>
+        {helpOpen && <HelpGuideModal onClose={() => setHelpOpen(false)} />}
 
-      {aboutModalTab && (
-        <AboutModal
-          initialTab={aboutModalTab}
-          health={health}
-          onClose={() => setAboutModalTab(null)}
-        />
-      )}
+        {aboutModalTab && (
+          <AboutModal
+            initialTab={aboutModalTab}
+            health={health}
+            onClose={() => setAboutModalTab(null)}
+          />
+        )}
 
-      {settingsOpen && (
-        <SettingsModal
-          themeMode={themeMode}
-          onThemeChange={setThemeMode}
-          authUser={authUser}
-          health={health}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
+        {settingsOpen && (
+          <SettingsModal
+            themeMode={themeMode}
+            onThemeChange={setThemeMode}
+            authUser={authUser}
+            health={health}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

@@ -1758,3 +1758,51 @@ body,
     display: none;
   }
 }
+
+/* --- Lazy Suspense Fallbacks & DataGrid Pagination --- */
+.lazy-fallback-card {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 220px;
+}
+
+.lazy-fallback-modal {
+  align-items: center;
+  text-align: center;
+  padding: 20px;
+}
+
+.lazy-fallback-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.data-grid-paginated {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+
+.data-grid-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-readonly);
+}
+
+.select.select-sm {
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+}

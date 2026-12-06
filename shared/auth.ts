@@ -206,10 +206,13 @@ export async function getAuthenticatedUser(req: Request): Promise<AuthUser | nul
   };
 }
 
-export async function requireAuth(req: Request, _allowedRoles?: UserRole[]): Promise<AuthUser> {
+export async function requireAuth(req: Request, allowedRoles?: UserRole[]): Promise<AuthUser> {
   const user = await getAuthenticatedUser(req);
   if (!user) {
     throw new AuthError(401, "Niet ingelogd. Log eerst in om deze actie uit te voeren.");
+  }
+  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(user.role)) {
+    throw new AuthError(403, "Onvoldoende rechten voor deze actie.");
   }
   return user;
 }

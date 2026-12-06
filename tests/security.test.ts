@@ -1,12 +1,13 @@
 import { readdir, readFile } from "node:fs/promises";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeDb, ensureSchema } from "../db/index.ts";
-import { resetDatabaseForTests } from "../db/repository.ts";
+import { findUserByUsername, resetDatabaseForTests } from "../db/repository.ts";
 import { checks, mutations, taskCards } from "../db/schema.ts";
 import aiAdviseHandler from "../netlify/functions/ai-advise.ts";
 import auditHandler from "../netlify/functions/audit.ts";
 import authHandler from "../netlify/functions/auth.ts";
 import checksHandler from "../netlify/functions/checks.ts";
+import modelHandler from "../netlify/functions/model.ts";
 import mutationsHandler from "../netlify/functions/mutations.ts";
 import { AUTH_RATE_LIMIT_MAX_ATTEMPTS, AUTH_RATE_LIMIT_WINDOW_MS } from "../shared/auth.ts";
 import { AI_RATE_LIMIT_MAX_REQUESTS, AI_RATE_LIMIT_WINDOW_MS, redactPii } from "../shared/security.ts";
@@ -100,6 +101,7 @@ describe("security controls through the API", () => {
     vi.stubEnv("DATABASE_URL", undefined);
     vi.stubEnv("GEMINI_API_KEY", undefined);
     vi.stubEnv("DEMO_LEAD_PASSWORD", undefined);
+    vi.stubEnv("DEMO_PLANNER_PASSWORD", undefined);
     await resetDatabaseForTests();
 
     const login = await authHandler(request("/api/auth/login", "POST", {
@@ -253,6 +255,43 @@ describe("security controls through the API", () => {
   });
 
   describe("Risk 4: authentication, session security, and brute-force protection", () => {
+    it("returns a JSON 403 when a planner tries to publish a model", async () => {
+      const login = await authHandler(request("/api/auth/login", "POST", {
+        username: "planner",
+        password: "HangarFlow2026!",
+      }));
+      expect(login.status).toBe(200);
+      const plannerCookie = login.headers.get("Set-Cookie")?.split(";", 1)[0];
+
+      const response = await modelHandler(request("/api/model/publish", "POST", {
+        version: "unknown-version",
+      }, undefined, plannerCookie));
+      expect(response.status).toBe(403);
+      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
+      expect(await response.json()).toEqual({ error: "Onvoldoende rechten voor deze actie." });
+    });
+
+    it("lets a lead reach model publishing and returns 404 for an unknown version", async () => {
+      const response = await modelHandler(authenticatedRequest("/api/model/publish", "POST", {
+        version: "unknown-version",
+      }));
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Modelversie 'unknown-version' niet gevonden." });
+    });
+
+    it("creates a planner when public registration requests the lead role", async () => {
+      const username = "new-planner";
+      const response = await authHandler(request("/api/auth/register", "POST", {
+        username,
+        displayName: "New Planner",
+        password: "TestPassword123!",
+        role: "lead",
+      }));
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ authenticated: true, user: { username, role: "planner" } });
+      expect(await findUserByUsername(username)).toMatchObject({ role: "planner" });
+    });
+
     it("requires a session for AI advice and demo import", async () => {
       const advice = await aiAdviseHandler(request("/api/ai/advise", "POST", demoCard));
       expect(advice.status).toBe(401);

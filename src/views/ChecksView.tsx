@@ -56,6 +56,7 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
 }) => {
   const [sortKey, setSortKey] = useState<string>("startDate");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+  const [sidebarLimit, setSidebarLimit] = useState<number>(50);
 
   const [cardsCsv, setCardsCsv] = useState<string>("");
   const [cardsFileName, setCardsFileName] = useState<string>("");
@@ -75,6 +76,14 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
     () => checks.find((c) => c.checkId === activeCheckId) ?? checks[0] ?? null,
     [checks, activeCheckId],
   );
+
+  const visibleSidebarChecks = useMemo(() => {
+    const sliced = checks.slice(0, sidebarLimit);
+    if (activeCheck && !sliced.some((c) => c.checkId === activeCheck.checkId)) {
+      return [activeCheck, ...sliced];
+    }
+    return sliced;
+  }, [checks, sidebarLimit, activeCheck]);
 
   const sortedChecks = useMemo(() => {
     const copy = [...checks];
@@ -368,55 +377,66 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
               <strong>Voorbeelddata</strong> of importeer eigen CSV-bestanden.
             </div>
           ) : (
-            checks.map((c) => {
-              const selected = activeCheck?.checkId === c.checkId;
-              return (
-                <div
-                  key={c.checkId}
-                  className={`sidebar-check-item${selected ? " is-selected" : ""}`}
-                  onClick={() => onSelectCheck(c.checkId)}
-                  onDoubleClick={() => onOpenPlanning(c.checkId)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectCheck(c.checkId);
-                    }
-                  }}
+            <>
+              {visibleSidebarChecks.map((c) => {
+                const selected = activeCheck?.checkId === c.checkId;
+                return (
+                  <div
+                    key={c.checkId}
+                    className={`sidebar-check-item${selected ? " is-selected" : ""}`}
+                    onClick={() => onSelectCheck(c.checkId)}
+                    onDoubleClick={() => onOpenPlanning(c.checkId)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelectCheck(c.checkId);
+                      }
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                    >
+                      <span className="mono" style={{ fontWeight: 650 }}>
+                        {c.checkId}
+                      </span>
+                      <SemanticPill tone={c.isFrozen ? "success" : "warning"}>
+                        {c.isFrozen ? "Bevroren" : `v${c.activeVersion}`}
+                      </SemanticPill>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {c.checkName}
+                    </div>
+                    <div className="muted-text" style={{ fontSize: 11.5 }}>
+                      {c.startDate} · {c.cardCount} kaarten · {c.reviewCount} reviews
+                    </div>
+                  </div>
+                );
+              })}
+              {checks.length > sidebarLimit && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setSidebarLimit((n) => n + 50)}
                 >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <span className="mono" style={{ fontWeight: 650 }}>
-                      {c.checkId}
-                    </span>
-                    <SemanticPill tone={c.isFrozen ? "success" : "warning"}>
-                      {c.isFrozen ? "Bevroren" : `v${c.activeVersion}`}
-                    </SemanticPill>
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    {c.checkName}
-                  </div>
-                  <div className="muted-text" style={{ fontSize: 11.5 }}>
-                    {c.startDate} · {c.cardCount} kaarten · {c.reviewCount} reviews
-                  </div>
-                </div>
-              );
-            })
+                  Meer checks tonen ({checks.length - visibleSidebarChecks.length} over)
+                </button>
+              )}
+            </>
           )}
         </div>
 
@@ -673,11 +693,16 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
           )}
 
           {preview && preview.errors.length > 0 && (
-            <div style={{ height: 150, display: "flex", flexDirection: "column" }}>
+            <div style={{ minHeight: 170, maxHeight: 240, display: "flex", flexDirection: "column" }}>
               <DataGrid
                 rows={preview.errors}
                 columns={errorColumns}
                 rowKey={(err, i) => `${err.file}-${err.row}-${err.column}-${i}`}
+                pagination={{
+                  defaultPageSize: 50,
+                  pageSizeOptions: [25, 50, 100, 250],
+                  itemLabel: "fouten",
+                }}
               />
             </div>
           )}
@@ -706,6 +731,11 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
             sortAsc={sortAsc}
             onSortChange={handleSort}
             emptyText="Nog geen checks geladen. Klik op 'Laad alle voorbeelddata' + 'Importeer naar PostgreSQL' of 'Reset naar standaard dataset'."
+            pagination={{
+              defaultPageSize: 50,
+              pageSizeOptions: [25, 50, 100, 250],
+              itemLabel: "checks",
+            }}
           />
         </div>
       </div>

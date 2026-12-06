@@ -14,7 +14,7 @@ import { SafeIdError } from "../../shared/security.ts";
 import type { CheckDetailPayload, CheckSummary } from "../../shared/types.ts";
 
 export const APP_NAME = "HangarFlow Web";
-export const APP_VERSION = "2.3.2";
+export const APP_VERSION = "2.4.0";
 
 export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
