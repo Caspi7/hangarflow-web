@@ -209,18 +209,35 @@ export const App: React.FC = () => {
   const startOperation = useCallback(
     async <T,>(
       label: string,
-      estimatedEta: string,
-      fn: (signal: AbortSignal, setPct: (pct: number) => void) => Promise<T>,
+      _estimatedEta: string,
+      fn: (signal: AbortSignal, setPct: (pct: number, stepLabel?: string) => void) => Promise<T>,
     ): Promise<T | null> => {
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
+      const startedAt = Date.now();
+      let explicitPct = 10;
       setBusy(true);
-      setProgressPct(18);
-      setEtaLabel(estimatedEta);
+      setProgressPct(10);
+      setEtaLabel("0.0s bezig");
       setStatusText(label);
+
+      const timer = setInterval(() => {
+        const elapsed = (Date.now() - startedAt) / 1000;
+        setEtaLabel(`${elapsed.toFixed(1)}s bezig`);
+        // Vloeiende benadering richting 88% zolang server nog rekent
+        const autoPct = Math.min(88, Math.round(10 + 78 * (1 - Math.exp(-elapsed / 3.5))));
+        setProgressPct((prev) => Math.max(prev, explicitPct, autoPct));
+      }, 200);
+
+      const updateStep = (pct: number, stepLabel?: string) => {
+        explicitPct = Math.max(explicitPct, pct);
+        setProgressPct((prev) => Math.max(prev, pct));
+        if (stepLabel) setStatusText(stepLabel);
+      };
+
       try {
-        const result = await fn(controller.signal, (pct) => setProgressPct(pct));
+        const result = await fn(controller.signal, updateStep);
         setProgressPct(100);
         setEtaLabel("");
         return result;
@@ -237,6 +254,7 @@ export const App: React.FC = () => {
         setStatusText(`Fout: ${msg}`);
         throw err;
       } finally {
+        clearInterval(timer);
         if (abortRef.current === controller) {
           abortRef.current = null;
           setBusy(false);
@@ -602,18 +620,21 @@ export const App: React.FC = () => {
     try {
       return await startOperation(
         `Model toepassen op planning (${checkId})...`,
-        "~2s",
-        async (signal) => {
+        "",
+        async (signal, setPct) => {
+          setPct(25, `Risicoscores & afhankelijkheden berekenen (${checkId})...`);
           const res = await api.applyModelToCheck(checkId, signal);
+          setPct(75, `${res.appliedCount} mutatie(s) verwerkt; planbord & scores vernieuwen...`);
           setCheckDetail(res.check);
           const scoreRes = await api.scoreCheck(checkId, signal).catch(() => null);
           if (scoreRes) {
             setScoresModelVersion(scoreRes.modelVersion);
             setScores(scoreRes.scores);
           }
+          setPct(95);
           setStatusText(
             res.appliedCount > 0
-              ? `Model ${res.modelVersion} toegepast: ${res.appliedCount} kaart(en) verplaatst.`
+              ? `Model ${res.modelVersion} toegepast: ${res.appliedCount} kaart(en) verplaatst (${res.directCount} ML-risico, ${res.cascadeCount} cascade).`
               : `Model ${res.modelVersion} toegepast: geen verschuivingen nodig.`,
           );
           return {
@@ -646,10 +667,11 @@ export const App: React.FC = () => {
     try {
       await startOperation(
         "ML-model trainen op PostgreSQL-data...",
-        "~3s",
+        "",
         async (signal, setPct) => {
+          setPct(25, "Historische trainingsdata laden en LogisticRegression trainen...");
           const res = await api.trainModel(signal);
-          setPct(75);
+          setPct(75, "Modelversie opgeslagen; actieve C-check scoren...");
           setLatestTrainReport(res.report);
           const modelsRes = await api.getModels(signal);
           setModelVersions(modelsRes.versions);
@@ -659,6 +681,7 @@ export const App: React.FC = () => {
             setScoresModelVersion(scoreRes.modelVersion);
             setScores(scoreRes.scores);
           }
+          setPct(95, "Status verversen...");
           const healthRes = await api.getHealth(signal);
           setHealth(healthRes);
           setStatusText(
@@ -1058,7 +1081,7 @@ export const App: React.FC = () => {
 
         <div className="status-label">
           {busy
-            ? `${progressPct}%${etaLabel ? ` · ~${etaLabel} resterend` : ""} — ${statusText}`
+            ? `${Math.round(progressPct)}%${etaLabel ? ` · ${etaLabel}` : ""} — ${statusText}`
             : statusText}
         </div>
 

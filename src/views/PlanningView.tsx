@@ -95,6 +95,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   } | null>(null);
   const [moveSuccessMsg, setMoveSuccessMsg] = useState<string | null>(null);
   const [modelBannerMsg, setModelBannerMsg] = useState<string | null>(null);
+  const [showModelSummary, setShowModelSummary] = useState<boolean>(false);
   const [confirmFreeze, setConfirmFreeze] = useState<boolean>(false);
 
   const [aiQuestion, setAiQuestion] = useState<string>("");
@@ -109,6 +110,47 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     () => new Set(mutations.filter((m) => m.status === "model_applied").map((m) => m.cardId)),
     [mutations],
   );
+
+  const modelAdjustmentsList = useMemo(() => {
+    const byCard = new Map(cards.map((c) => [c.cardId, c]));
+    return mutations
+      .filter((m) => m.status === "model_applied")
+      .map((m) => {
+        const card = byCard.get(m.cardId);
+        return {
+          id: m.id,
+          cardId: m.cardId,
+          taskCode: card?.taskCode ?? m.cardId,
+          title: card?.title ?? "",
+          discipline: card?.discipline ?? "Langs",
+          oldShift: m.oldShift,
+          newShift: m.newShift,
+          reason: m.reason,
+          isCascade: Boolean(m.relatedCardId),
+        };
+      })
+      .sort((a, b) => a.newShift - b.newShift || a.discipline.localeCompare(b.discipline));
+  }, [mutations, cards]);
+
+  const modelCountsByDiscipline = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of modelAdjustmentsList) {
+      counts.set(item.discipline, (counts.get(item.discipline) ?? 0) + 1);
+    }
+    return counts;
+  }, [modelAdjustmentsList]);
+
+  const jumpToModelCard = (item: (typeof modelAdjustmentsList)[number]) => {
+    const targetWindowStart = Math.floor((item.newShift - 1) / 15) * 15 + 1;
+    setShiftWindowStart(Math.max(1, targetWindowStart));
+    setExpandedCells((prev) => {
+      const next = new Set(prev);
+      next.add(`${item.discipline}::${item.newShift}`);
+      return next;
+    });
+    setViewMode("board");
+    onSelectCard(item.cardId);
+  };
 
   const phases = useMemo(
     () => Array.from(new Set(cards.map((c) => c.phase))).sort(),
@@ -556,6 +598,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                 setModelBannerMsg(null);
                 const res = await onApplyModel(activeCheckId);
                 if (res) {
+                  if (res.appliedCount > 0) setShowModelSummary(true);
                   setModelBannerMsg(
                     res.appliedCount > 0
                       ? `Model (${res.modelVersion}) toegepast: ${res.appliedCount} kaart(en) verplaatst (${res.directCount} ML-risico, ${res.cascadeCount} door voorganger) — paars gemarkeerd.`
@@ -598,12 +641,113 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
         </div>
 
         {(modelBannerMsg || modelMovedCardIds.size > 0) && (
-          <div className="banner banner-info" style={{ marginTop: 6 }}>
-            <FluentIcon name="model" size={14} tint="imported" />
-            <span>
-              {modelBannerMsg ??
-                `Modelaanpassingen actief: ${modelMovedCardIds.size} kaart(en) verschoven t.o.v. de standaardplanning (paars gemarkeerd).`}
-            </span>
+          <div
+            className="banner banner-info"
+            style={{ marginTop: 6, flexDirection: "column", alignItems: "stretch", gap: 6 }}
+          >
+            <div className="row-gap-6" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <div className="row-gap-6">
+                <FluentIcon name="model" size={14} tint="imported" />
+                <span>
+                  {modelBannerMsg ??
+                    `Modelaanpassingen actief: ${modelMovedCardIds.size} kaart(en) verschoven t.o.v. de standaardplanning (paars gemarkeerd).`}
+                </span>
+              </div>
+              {modelAdjustmentsList.length > 0 && (
+                <div className="row-gap-6" style={{ flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${statusFilter === "Model verplaatst" ? " btn-primary" : ""}`}
+                    onClick={() =>
+                      setStatusFilter((prev) => (prev === "Model verplaatst" ? "" : "Model verplaatst"))
+                    }
+                  >
+                    {statusFilter === "Model verplaatst"
+                      ? "Toon alle kaarten"
+                      : `Filter bord op model (${modelAdjustmentsList.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${showModelSummary ? " btn-teal" : ""}`}
+                    onClick={() => setShowModelSummary((v) => !v)}
+                  >
+                    {showModelSummary
+                      ? "Verberg wijzigingenlijst"
+                      : `Bekijk wijzigingenlijst (${modelAdjustmentsList.length})`}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {modelAdjustmentsList.length > 0 && (
+              <div className="row-gap-6" style={{ flexWrap: "wrap", fontSize: 11.5 }}>
+                <span className="muted-text">Per bord:</span>
+                {DISCIPLINE_BOARDS.map((disc) => {
+                  const count = modelCountsByDiscipline.get(disc) ?? 0;
+                  if (count === 0) return null;
+                  const active = disciplineFilter === disc;
+                  return (
+                    <button
+                      key={disc}
+                      type="button"
+                      className={`btn btn-sm${active ? " btn-primary" : ""}`}
+                      style={{ padding: "2px 8px", fontSize: 11 }}
+                      onClick={() => setDisciplineFilter((prev) => (prev === disc ? "" : disc))}
+                    >
+                      {disc}: +{count}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {showModelSummary && modelAdjustmentsList.length > 0 && (
+              <div
+                style={{
+                  maxHeight: 190,
+                  overflowY: "auto",
+                  border: "1px solid var(--border)",
+                  borderRadius: 6,
+                  background: "var(--surface)",
+                }}
+              >
+                <table className="data-grid" style={{ width: "100%", fontSize: 11.5 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: "left", padding: "4px 8px" }}>Code</th>
+                      <th style={{ textAlign: "left", padding: "4px 8px" }}>Bord</th>
+                      <th style={{ textAlign: "left", padding: "4px 8px" }}>Verschuiving</th>
+                      <th style={{ textAlign: "left", padding: "4px 8px" }}>Reden</th>
+                      <th style={{ textAlign: "right", padding: "4px 8px" }}>Actie</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {modelAdjustmentsList.map((item) => (
+                      <tr key={item.id}>
+                        <td className="mono" style={{ padding: "4px 8px", fontWeight: 650 }}>
+                          {item.taskCode}
+                        </td>
+                        <td style={{ padding: "4px 8px" }}>{item.discipline}</td>
+                        <td className="mono" style={{ padding: "4px 8px", color: "var(--imported)" }}>
+                          S{item.oldShift} → S{item.newShift} (+{item.newShift - item.oldShift})
+                        </td>
+                        <td style={{ padding: "4px 8px" }}>{item.reason}</td>
+                        <td style={{ padding: "4px 8px", textAlign: "right" }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ padding: "2px 8px", fontSize: 11 }}
+                            onClick={() => jumpToModelCard(item)}
+                          >
+                            Spring naar kaart
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -732,6 +876,10 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                     const isActiveRange =
                       shiftWindowStart >= r.startShift &&
                       shiftWindowStart < r.startShift + SHIFT_WINDOW_SIZE;
+                    const rangeEnd = r.startShift + SHIFT_WINDOW_SIZE - 1;
+                    const modelInRange = modelAdjustmentsList.filter(
+                      (m) => m.newShift >= r.startShift && m.newShift <= rangeEnd,
+                    ).length;
                     return (
                       <button
                         key={r.label}
@@ -740,6 +888,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                         onClick={() => setShiftWindowStart(r.startShift)}
                       >
                         {r.label}
+                        {modelInRange > 0 ? ` (+${modelInRange})` : ""}
                       </button>
                     );
                   })}
