@@ -115,7 +115,7 @@ export const api = {
     return requestJson<{ checks: CheckSummary[] }>("/api/checks", { signal });
   },
 
-  getExampleFiles(
+  async getExampleFiles(
     signal?: AbortSignal,
   ): Promise<{
     files: {
@@ -127,7 +127,24 @@ export const api = {
       reviewsCsv: string;
     };
   }> {
-    return requestJson("/api/checks/example-files", { signal });
+    const [cardsRes, depsRes, rev1Res, rev2Res] = await Promise.all([
+      requestJson<{ fileName: string; csv: string }>("/api/checks/example-files?part=cards", { signal }),
+      requestJson<{ fileName: string; csv: string }>("/api/checks/example-files?part=deps", { signal }),
+      requestJson<{ fileName: string; csv: string }>("/api/checks/example-files?part=reviews-1", { signal }),
+      requestJson<{ fileName: string; csv: string }>("/api/checks/example-files?part=reviews-2", { signal }),
+    ]);
+    const rev2Lines = rev2Res.csv.trimEnd().split(/\r?\n/);
+    const rev2Body = rev2Lines.length > 1 ? `${rev2Lines.slice(1).join("\n")}\n` : "";
+    return {
+      files: {
+        cardsFileName: cardsRes.fileName,
+        cardsCsv: cardsRes.csv,
+        depsFileName: depsRes.fileName,
+        depsCsv: depsRes.csv,
+        reviewsFileName: rev1Res.fileName,
+        reviewsCsv: `${rev1Res.csv.trimEnd()}\n${rev2Body}`,
+      },
+    };
   },
 
   clearDataset(
@@ -146,19 +163,11 @@ export const api = {
     imported: CheckSummary[];
     message: string;
     preview: CsvPreviewResult;
-    files: {
-      cardsFileName: string;
-      cardsCsv: string;
-      depsFileName: string;
-      depsCsv: string;
-      reviewsFileName: string;
-      reviewsCsv: string;
-    };
   }> {
     return requestJson("/api/checks/reset", { method: "POST", body: "{}", signal });
   },
 
-  importCsv(
+  async importCsv(
     body: {
       cardsCsv: string;
       depsCsv?: string;
@@ -169,6 +178,57 @@ export const api = {
     },
     signal?: AbortSignal,
   ): Promise<{ preview: CsvPreviewResult; imported?: CheckSummary[] }> {
+    const reviewsText = body.reviewsCsv?.trim() ?? "";
+    const isLargeReviews = reviewsText.length > 2_000_000;
+    if (body.dryRun && isLargeReviews) {
+      const lines = reviewsText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const sampleCsv = `${lines.slice(0, 1001).join("\n")}\n`;
+      const result = await requestJson<{ preview: CsvPreviewResult; imported?: CheckSummary[] }>(
+        "/api/checks/import",
+        {
+          method: "POST",
+          body: JSON.stringify({ ...body, reviewsCsv: sampleCsv }),
+          signal,
+        },
+      );
+      return {
+        ...result,
+        preview: { ...result.preview, totalReviews: Math.max(0, lines.length - 1) },
+      };
+    }
+
+    if (!body.dryRun && isLargeReviews) {
+      const lines = reviewsText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      const header = lines[0] ?? "";
+      const dataLines = lines.slice(1);
+      const result = await requestJson<{ preview: CsvPreviewResult; imported?: CheckSummary[] }>(
+        "/api/checks/import",
+        {
+          method: "POST",
+          body: JSON.stringify({ ...body, reviewsCsv: undefined }),
+          signal,
+        },
+      );
+      const chunkSize = 10_000;
+      let totalInserted = 0;
+      for (let i = 0; i < dataLines.length; i += chunkSize) {
+        const chunkCsv = `${[header, ...dataLines.slice(i, i + chunkSize)].join("\n")}\n`;
+        const batchRes = await requestJson<{ inserted: number }>("/api/checks/import-training-batch", {
+          method: "POST",
+          body: JSON.stringify({
+            reviewsCsv: chunkCsv,
+            replaceExisting: i === 0 && Boolean(body.replaceExisting),
+          }),
+          signal,
+        });
+        totalInserted += batchRes.inserted;
+      }
+      return {
+        ...result,
+        preview: { ...result.preview, totalReviews: totalInserted },
+      };
+    }
+
     return requestJson<{ preview: CsvPreviewResult; imported?: CheckSummary[] }>(
       "/api/checks/import",
       {

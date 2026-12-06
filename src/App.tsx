@@ -431,7 +431,6 @@ export const App: React.FC = () => {
             preview: res.preview,
             imported: res.imported,
             message: res.message,
-            files: res.files,
           };
         },
       );

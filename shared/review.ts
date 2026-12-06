@@ -108,6 +108,16 @@ export function computeEffectiveStates(
   return states;
 }
 
+export function inferDiscipline(workArea: string, title = "", taskCode = ""): string {
+  const hay = `${workArea} ${title} ${taskCode}`.toLowerCase();
+  if (hay.includes("cockpit") || hay.includes("flight deck")) return "Cockpit";
+  if (hay.includes("cabine") || hay.includes("cabin") || hay.includes("stoel") || hay.includes("galley")) return "Cabine";
+  if (hay.includes("elektro") || hay.includes("avionics") || hay.includes("kabel") || hay.includes("antenne") || hay.includes("sensor")) return "Elektro";
+  if (hay.includes("metaal") || hay.includes("plaatwerk") || hay.includes("paneel") || hay.includes("corrosie") || hay.includes("ndt")) return "Metaal";
+  if (hay.includes("vleugel") || hay.includes("gestel") || hay.includes("flap") || hay.includes("motor") || hay.includes("dwars")) return "Dwars";
+  return "Langs";
+}
+
 export function buildBoardCards(
   checkStartDate: string,
   cards: TaskCard[],
@@ -133,6 +143,14 @@ export function buildBoardCards(
       startLabel,
       endLabel,
       isCriticalPath: card.isCriticalPath,
+      discipline: card.discipline || inferDiscipline(card.workArea, card.title, card.taskCode),
+      ataZone: card.ataZone || "100",
+      taskType: card.taskType || "Routine",
+      estimatedHours: card.estimatedHours ?? 4,
+      headcount: card.headcount ?? 1,
+      requiredSkill: card.requiredSkill || "B1",
+      powerState: card.powerState || "Any",
+      materialStatus: card.materialStatus || "Beschikbaar",
     };
   });
 }

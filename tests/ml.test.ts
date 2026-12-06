@@ -80,13 +80,13 @@ describe("CSV imports", () => {
 
   it("enforces byte and row limits independently for optional files", () => {
     const reviews = "review_id,check_id,card_id,old_shift,new_shift,reason\n"
-      + "REV,CHK-2025-01,CARD-001,1,2,review\n".repeat(25_001);
-    const { preview } = parseAndValidateCsv(cardsCsv, "é".repeat(3 * 1024 * 1024), reviews);
+      + "REV,CHK-2025-01,CARD-001,1,2,review\n".repeat(60_001);
+    const { preview } = parseAndValidateCsv(cardsCsv, "é".repeat(13 * 1024 * 1024), reviews);
     expect(preview.isValid).toBe(false);
-    expect(preview.totalReviews).toBe(25_000);
+    expect(preview.totalReviews).toBe(60_000);
     expect(preview.errors).toEqual(expect.arrayContaining([
-      expect.objectContaining({ file: "dependencies.csv", row: 0, message: expect.stringContaining("5 MB") }),
-      expect.objectContaining({ file: "reviews.csv", row: 25_002, message: expect.stringContaining("25,000") }),
+      expect.objectContaining({ file: "dependencies.csv", row: 0, message: expect.stringContaining("25 MB") }),
+      expect.objectContaining({ file: "reviews.csv", row: 60_002, message: expect.stringContaining("60,000") }),
     ]));
   });
 });

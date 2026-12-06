@@ -5,6 +5,7 @@ import {
   aiAuditLogs,
   checks,
   dependencies,
+  leadTrainingSamples,
   modelVersions,
   mutations,
   planVersions,
@@ -447,7 +448,36 @@ export async function clearDatasetData(): Promise<void> {
     await tx.delete(checks);
     await tx.delete(rawImports);
     await tx.delete(modelVersions);
+    await tx.delete(leadTrainingSamples);
   });
+}
+
+export async function clearLeadTrainingSamples(): Promise<void> {
+  const db = await ensureSchema();
+  await db.delete(leadTrainingSamples);
+}
+
+export async function appendLeadTrainingSamples(
+  samples: readonly Omit<typeof leadTrainingSamples.$inferInsert, "id">[],
+): Promise<number> {
+  if (samples.length === 0) return 0;
+  const db = await ensureSchema();
+  await db.transaction(async (tx) => {
+    for (let index = 0; index < samples.length; index += 1000) {
+      await tx.insert(leadTrainingSamples).values(samples.slice(index, index + 1000));
+    }
+  });
+  return samples.length;
+}
+
+export async function loadLeadTrainingSamples() {
+  const db = await ensureSchema();
+  return db.select().from(leadTrainingSamples).orderBy(leadTrainingSamples.id);
+}
+
+export async function countLeadTrainingSamples(): Promise<number> {
+  const db = await ensureSchema();
+  return db.$count(leadTrainingSamples);
 }
 
 export async function resetDatabaseForTests(): Promise<void> {
@@ -458,7 +488,7 @@ export async function resetDatabaseForTests(): Promise<void> {
   const db = await ensureSchema();
   await db.execute(sql`
     truncate ${checks}, ${rawImports}, ${planVersions}, ${taskCards}, ${dependencies},
-      ${reviews}, ${mutations}, ${modelVersions}, ${settings}, ${aiAuditLogs}, ${rateLimits},
+      ${reviews}, ${mutations}, ${modelVersions}, ${leadTrainingSamples}, ${settings}, ${aiAuditLogs}, ${rateLimits},
       ${sessions}, ${users}
     restart identity
   `);

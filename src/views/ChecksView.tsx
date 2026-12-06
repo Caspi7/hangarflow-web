@@ -21,7 +21,7 @@ interface LoadedDatasetPayload {
   preview: CsvPreviewResult;
   imported: CheckSummary[];
   message: string;
-  files: ExampleFiles;
+  files?: ExampleFiles;
 }
 
 interface ChecksViewProps {
@@ -207,15 +207,17 @@ export const ChecksView: React.FC<ChecksViewProps> = ({
     setImportMessage(null);
     const res = await onResetDataset();
     if (!res) return;
-    setCardsCsv(res.files.cardsCsv);
-    setCardsFileName(res.files.cardsFileName);
-    setDepsCsv(res.files.depsCsv);
-    setDepsFileName(res.files.depsFileName);
-    setReviewsCsv(res.files.reviewsCsv);
-    setReviewsFileName(res.files.reviewsFileName);
-    assignSyntheticInputFile(cardsInputRef.current, res.files.cardsFileName, res.files.cardsCsv);
-    assignSyntheticInputFile(depsInputRef.current, res.files.depsFileName, res.files.depsCsv);
-    assignSyntheticInputFile(reviewsInputRef.current, res.files.reviewsFileName, res.files.reviewsCsv);
+    if (res.files) {
+      setCardsCsv(res.files.cardsCsv);
+      setCardsFileName(res.files.cardsFileName);
+      setDepsCsv(res.files.depsCsv);
+      setDepsFileName(res.files.depsFileName);
+      setReviewsCsv(res.files.reviewsCsv);
+      setReviewsFileName(res.files.reviewsFileName);
+      assignSyntheticInputFile(cardsInputRef.current, res.files.cardsFileName, res.files.cardsCsv);
+      assignSyntheticInputFile(depsInputRef.current, res.files.depsFileName, res.files.depsCsv);
+      assignSyntheticInputFile(reviewsInputRef.current, res.files.reviewsFileName, res.files.reviewsCsv);
+    }
     setPreview(res.preview);
     setImportMessage(res.message);
   };

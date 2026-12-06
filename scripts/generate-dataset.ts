@@ -7,265 +7,410 @@ import Papa from "papaparse";
 const SEED = 2026;
 const SHIFT_MS = 8 * 60 * 60 * 1000;
 const OFFSET_MS = 60 * 60 * 1000;
+const TOTAL_SHIFTS = 60; // 20 dagen x 3 shifts
+const CARDS_PER_CHECK = 2400;
+const TRAINING_ROWS = 35_000;
+
 const CHECKS = [
-  ["2026-01-05", "A320-NEO-SYN01"],
-  ["2026-02-16", "B737-MAX-SYN02"],
-  ["2026-03-30", "A321-NEO-SYN03"],
-  ["2026-05-11", "B737-MAX-SYN04"],
-  ["2026-06-22", "A320-NEO-SYN05"],
-  ["2026-08-03", "B737-MAX-SYN06"],
+  ["SYN-2026-01", "2026-01-05", "B737-800 | C2-Check Hangar 14"],
+  ["SYN-2026-02", "2026-03-02", "B787-9 | C04-Check Hangar 14"],
+  ["SYN-2026-03", "2026-05-04", "A320neo | C1-Check Hangar 14"],
 ] as const;
-const PHASES = ["Inkomend", "Inspectie", "Inspectie", "Herstel", "Systemen & Test", "Afronding"];
-const AREAS = [
+
+const DISCIPLINES = [
   {
-    name: "Romp Onder",
-    tasks: [
-      ["INK-DOCK", "Vliegtuig op onderhoudspositie plaatsen"],
-      ["INS-ONDER", "Onderromp en paneelranden visueel inspecteren"],
-      ["NDT-ONDER", "Onderrompverbindingen met wervelstroom inspecteren"],
-      ["HER-ONDER", "Beschadigd onderromppaneel herstellen"],
-      ["SYS-LEK", "Gecombineerde lek- en afdichtingscontrole uitvoeren"],
-      ["AFR-VRIJ", "Eindinspectie en onderhoudsdossier vrijgeven"],
+    name: "Langs",
+    weight: 0.22,
+    areas: [
+      { area: "Romp Onder", ata: "100", skill: "B1" },
+      { area: "Romp Boven", ata: "100", skill: "B1" },
+      { area: "Vrachtruim Voor/Achter", ata: "100", skill: "B1" },
+      { area: "Staart & Kielvlak", ata: "300", skill: "B1" },
+    ],
+    templates: [
+      ["INK-L", "Inkomend", "Any", "Toegangspaneel en rompzone vrijmaken"],
+      ["INS-L", "Inspectie", "Any", "Rompspanten en stringers visueel inspecteren"],
+      ["HER-L", "Herstel", "Power-Off", "Afdichting en drukspant herstellen"],
+      ["SYS-L", "Systemen & Test", "Power-On", "Drukcabine lektest en kleppen testen"],
+      ["AFR-L", "Afronding", "Any", "Romppanelen sluiten en borgen"],
     ],
   },
   {
-    name: "Romp Boven",
-    tasks: [
-      ["INK-BOVEN", "Werkplatform bij bovenromp gereedmaken"],
-      ["INS-BOVEN", "Bovenromp en antennezones visueel inspecteren"],
-      ["NDT-BOVEN", "Bovenrompnaad ultrasoon inspecteren"],
-      ["HER-BOVEN", "Afdichting van bovenromppaneel vernieuwen"],
-      ["SYS-ANT", "Antenneverbinding controleren"],
-      ["AFR-BOVEN", "Toegang bovenromp sluiten en aftekenen"],
+    name: "Dwars",
+    weight: 0.22,
+    areas: [
+      { area: "Vleugel Links", ata: "500", skill: "B1" },
+      { area: "Vleugel Rechts", ata: "600", skill: "B1" },
+      { area: "Landingsgestel", ata: "700", skill: "B1" },
+      { area: "Motoren & Pylons", ata: "400", skill: "B1" },
     ],
-  },
-  {
-    name: "Vleugel Links",
-    tasks: [
-      ["INK-VL", "Toegang tot linker vleugel vrijmaken"],
-      ["INS-VL", "Linker vleugelpanelen visueel inspecteren"],
-      ["NDT-VL", "Linker vleugelbevestiging met wervelstroom inspecteren"],
-      ["HER-VL", "Beschermlaag van linker vleugelpaneel bijwerken"],
-      ["SYS-FLAP-L", "Linker flapstandindicatie functioneel testen"],
-      ["AFR-VL", "Linker vleugelpanelen sluiten en aftekenen"],
-    ],
-  },
-  {
-    name: "Vleugel Rechts",
-    tasks: [
-      ["INK-VR", "Toegang tot rechter vleugel vrijmaken"],
-      ["INS-VR", "Rechter vleugelpanelen visueel inspecteren"],
-      ["NDT-VR", "Rechter paneelbevestiging met wervelstroom inspecteren"],
-      ["HER-VR", "Rechter vleugelpaneel en bevestigers vervangen"],
-      ["SYS-FLAP-R", "Rechter flapstandindicatie functioneel testen"],
-      ["AFR-VR", "Rechter vleugelpanelen sluiten en aftekenen"],
+    templates: [
+      ["INK-D", "Inkomend", "Any", "Vleugel- en wielbaktoegang openen"],
+      ["INS-D", "Inspectie", "Any", "Flaptracks en actuators inspecteren"],
+      ["HER-D", "Herstel", "Power-Off", "Hydrauliekleiding en pakking vervangen"],
+      ["SYS-D", "Systemen & Test", "Power-On", "Gear swing en flapfunctietest uitvoeren"],
+      ["AFR-D", "Afronding", "Any", "Vleugelpanelen sluiten en aftekenen"],
     ],
   },
   {
     name: "Cockpit",
-    tasks: [
-      ["INK-COCKPIT", "Cockpit voorbereiden voor onderhoud"],
-      ["INS-DISPLAY", "Instrumentpanelen visueel inspecteren"],
-      ["INS-BEKABELING", "Kabelbevestiging achter instrumenten inspecteren"],
-      ["HER-COCKPIT", "Beschadigde kabelklem vervangen"],
-      ["SYS-WAARSCHUWING", "Waarschuwingsindicaties functioneel testen"],
-      ["AFR-COCKPIT", "Cockpitpanelen sluiten en aftekenen"],
+    weight: 0.12,
+    areas: [
+      { area: "Cockpit Voor", ata: "200", skill: "B2" },
+      { area: "Pedestal & Overhead", ata: "200", skill: "B2" },
+      { area: "Avionics Bay", ata: "100", skill: "B2" },
+    ],
+    templates: [
+      ["INK-C", "Inkomend", "Power-Off", "Cockpitstoelen en panelen uitbouwen"],
+      ["INS-C", "Inspectie", "Power-Off", "Instrumenten en schakelaars inspecteren"],
+      ["HER-C", "Herstel", "Power-Off", "Display-unit en bedrading vervangen"],
+      ["SYS-C", "Systemen & Test", "Power-On", "Avionics BITE-test en waarschuwingen testen"],
+      ["AFR-C", "Afronding", "Any", "Cockpit inbouwen en CRS voorbereiden"],
     ],
   },
   {
-    name: "Landingsgestel",
-    tasks: [
-      ["INK-GESTEL", "Werkzone bij het landingsgestel voorbereiden"],
-      ["INS-GESTEL", "Landingsgestel en wielbak visueel inspecteren"],
-      ["NDT-GESTEL", "Bevestigingsbeugels in wielbak inspecteren"],
-      ["HER-GESTEL", "Leidingsteun in wielbak vervangen"],
-      ["SYS-GESTEL", "Standindicatie van het landingsgestel testen"],
-      ["AFR-GESTEL", "Wielbak en werkzone gereedmelden"],
+    name: "Elektro",
+    weight: 0.16,
+    areas: [
+      { area: "E&E Bay", ata: "100", skill: "B2" },
+      { area: "Antennes & Radome", ata: "200", skill: "B2" },
+      { area: "Vleugelbekabeling", ata: "500", skill: "B2" },
+    ],
+    templates: [
+      ["INK-E", "Inkomend", "Power-Off", "Stroomcircuits isoleren en taggen"],
+      ["INS-E", "Inspectie", "Power-Off", "Kabelbomen en connectoren op schavielen controleren"],
+      ["HER-E", "Herstel", "Power-Off", "Beschadigde coax- of voedingskabel vervangen"],
+      ["SYS-E", "Systemen & Test", "Power-On", "Bus-overname en grondstroomtest uitvoeren"],
+      ["AFR-E", "Afronding", "Power-Off", "E&E-luiken sluiten en aardingsstrip borgen"],
+    ],
+  },
+  {
+    name: "Metaal",
+    weight: 0.16,
+    areas: [
+      { area: "Romphuid & Doublers", ata: "100", skill: "Metaal" },
+      { area: "Vleugelwortel & Spar", ata: "500", skill: "NDT" },
+      { area: "Deursponning & Cargo", ata: "100", skill: "Metaal" },
+    ],
+    templates: [
+      ["INK-M", "Inkomend", "Any", "Verfstrippen en structuurzone reinigen"],
+      ["NDT-M", "Inspectie", "Any", "Wervelstroom- en ultrasoon NDT-inspectie"],
+      ["HER-M", "Herstel", "Power-Off", "Corrosie uitslijpen en plaatwerk-doubler klinken"],
+      ["MOD-M", "Modificatie", "Power-Off", "Service Bulletin structuurversterking inbouwen"],
+      ["AFR-M", "Afronding", "Any", "Primer, sealant en laklaag afwerken"],
+    ],
+  },
+  {
+    name: "Cabine",
+    weight: 0.12,
+    areas: [
+      { area: "Cabine Voor", ata: "200", skill: "Cabine" },
+      { area: "Cabine Midden", ata: "200", skill: "Cabine" },
+      { area: "Galleys & Lavatories", ata: "200", skill: "Cabine" },
+    ],
+    templates: [
+      ["INK-K", "Inkomend", "Any", "Stoelen, tapijt en zijpanelen demonteren"],
+      ["INS-K", "Inspectie", "Any", "Vloerbalken en nooduitgangen inspecteren"],
+      ["HER-K", "Herstel", "Any", "Galley-leidingen en stoelrails herstellen"],
+      ["SYS-K", "Systemen & Test", "Power-On", "IFE, cabineverlichting en PA-systeem testen"],
+      ["AFR-K", "Afronding", "Any", "Cabine-interieur terugbouwen en eindcontrole"],
     ],
   },
 ] as const;
 
-interface Card {
-  id: string;
-  taskCode: string;
-  title: string;
-  phase: string;
-  area: string;
-  critical: boolean;
-  start: number;
-  duration: number;
-  predecessors: number[];
-}
+type Rng = () => number;
 
-interface Review {
-  shift: number;
-  reason: string;
-  relatedCardId: string;
-}
-
-function createRandom(seed: number) {
-  let state = seed;
+function mulberry32(seed: number): Rng {
+  let state = seed >>> 0;
   return () => {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return state / 2 ** 32;
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-function formatShift(startDate: string, shift: number): string {
-  const start = Date.parse(`${startDate}T06:00:00+01:00`);
-  const local = new Date(start + (shift - 1) * SHIFT_MS + OFFSET_MS);
-  return `${local.toISOString().slice(0, 19)}+01:00`;
+function pick<T>(rng: Rng, list: readonly T[]): T {
+  return list[Math.floor(rng() * list.length)];
 }
 
-function planCards(checkId: string, random: () => number): Card[] {
-  const cards: Card[] = [];
-  const criticalDurations = [1, 2, 2, 3, 2, 1];
-  const areaOrder = AREAS.map((_, index) => index);
-  const finishOrder = [...areaOrder.slice(1), 0];
-  for (const [step, phase] of PHASES.entries()) {
-    const isFinish = step === PHASES.length - 1;
-    for (const areaIndex of isFinish ? finishOrder : areaOrder) {
-      const area = AREAS[areaIndex];
-      const critical = areaIndex === 0;
-      const predecessors = step === 0
-        ? (critical ? [] : [0])
-        : [(step - 1) * AREAS.length + areaIndex];
+function shiftIso(startDate: string, shiftIndex: number): string {
+  const baseMs = Date.parse(`${startDate}T05:00:00Z`);
+  const d = new Date(baseMs + (shiftIndex - 1) * SHIFT_MS + OFFSET_MS);
+  return `${d.toISOString().slice(0, 19)}+01:00`;
+}
 
-      // The combined leak check needs the upper fuselage and right wing repairs.
-      if (critical && step === 4) predecessors.push(3 * AREAS.length + 1, 3 * AREAS.length + 3);
-      // Release is the common finish. The lower fuselage chain controls its start.
-      if (critical && isFinish) {
-        predecessors.push(...finishOrder.slice(0, -1).map((_, index) => step * AREAS.length + index));
-      }
-
-      const duration = critical ? criticalDurations[step] : 1 + Number(step === 3 && random() < 0.5);
-      const accessGap = Number(!critical && step === 2 && random() < 0.5);
-      const earliest = predecessors.reduce((start, predIndex) => {
-        const pred = cards[predIndex];
-        assert(pred, `${checkId} has a non-topological predecessor at index ${predIndex}`);
-        return Math.max(start, pred.start + pred.duration);
-      }, 1);
-      const [taskCode, title] = area.tasks[step];
-      cards.push({
-        id: `${checkId}-C${String(cards.length + 1).padStart(2, "0")}`,
-        taskCode,
-        title,
-        phase,
-        area: area.name,
-        critical,
-        start: earliest + accessGap,
-        duration,
-        predecessors,
-      });
-    }
+function phaseWindow(phase: string): [number, number] {
+  switch (phase) {
+    case "Inkomend":
+      return [1, 10];
+    case "Inspectie":
+      return [7, 26];
+    case "Herstel":
+      return [20, 44];
+    case "Modificatie":
+      return [24, 46];
+    case "Systemen & Test":
+      return [42, 54];
+    case "Afronding":
+    default:
+      return [52, 60];
   }
-  return cards;
 }
 
-function reviewCards(cards: Card[], random: () => number): Review[] {
-  let reviews = cards.map(({ start }): Review => ({ shift: start, reason: "planning akkoord", relatedCardId: "" }));
-  const candidates = cards.map((card, index) => {
-    const ndt = card.taskCode.startsWith("NDT-");
-    const repair = card.phase === "Herstel";
-    const systems = card.phase === "Systemen & Test";
-    return {
-      index,
-      priority: 3 * Number(ndt || repair || systems) + 1.5 * Number(card.critical)
-        + 0.7 * card.predecessors.length + 5 * random(),
-      delay: random() < 0.25 ? 2 : 1,
-      reason: repair ? "materiaal vertraagd" : systems ? "capaciteit werkgebied" : "toegang tot werkgebied",
-    };
-  }).sort((a, b) => b.priority - a.priority || a.index - b.index);
-
-  const targetMoved = Math.round(cards.length / 3);
-  for (const { index, delay, reason } of candidates) {
-    if (reviews[index].shift > cards[index].start) continue;
-
-    // Try the delay and propagate it forward. Reject it if the full change exceeds the label budget.
-    const proposal = [...reviews];
-    proposal[index] = { shift: cards[index].start + delay, reason, relatedCardId: "" };
-    for (let successor = index + 1; successor < cards.length; successor++) {
-      for (const predecessor of cards[successor].predecessors) {
-        const predEnd = proposal[predecessor].shift + cards[predecessor].duration;
-        if (predEnd > proposal[successor].shift) {
-          proposal[successor] = {
-            shift: predEnd,
-            reason: "volgorde voorganger",
-            relatedCardId: cards[predecessor].id,
-          };
-        }
-      }
-    }
-    const moved = proposal.filter(({ shift }, i) => shift > cards[i].start).length;
-    if (moved <= targetMoved) reviews = proposal;
-    if (moved === targetMoved) break;
+function pickDiscipline(rng: Rng) {
+  const r = rng();
+  let acc = 0;
+  for (const d of DISCIPLINES) {
+    acc += d.weight;
+    if (r <= acc) return d;
   }
-  assert.equal(reviews.filter(({ shift }, i) => shift > cards[i].start).length, targetMoved);
-  return reviews;
+  return DISCIPLINES[0];
 }
 
-type CsvRow = (string | number)[];
+function computeRiskAndOutcome(
+  rng: Rng,
+  f: {
+    phase: string;
+    discipline: string;
+    taskType: string;
+    estimatedHours: number;
+    requiredSkill: string;
+    powerState: string;
+    materialStatus: string;
+    isCriticalPath: boolean;
+    predecessorCount: number;
+  },
+): { moved: boolean; delta: number; reason: string } {
+  let score = -2.15;
+  if (f.materialStatus === "Tekort") score += 2.65;
+  else if (f.materialStatus === "Besteld") score += 0.95;
 
-function csv(fields: string[], data: CsvRow[]): string {
-  return Papa.unparse({ fields, data }, { newline: "\n" }) + "\n";
+  if (f.taskType === "Non-Routine") score += 1.45;
+  if (f.discipline === "Metaal" && (f.phase === "Inspectie" || f.phase === "Herstel")) score += 0.75;
+  if (f.discipline === "Elektro" && f.powerState === "Power-On") score += 0.7;
+  if (f.requiredSkill === "NDT" || f.requiredSkill === "B2") score += 0.45;
+  if (f.estimatedHours >= 8) score += 0.65;
+  if (f.predecessorCount >= 2) score += 0.55;
+  if (f.isCriticalPath && f.materialStatus === "Beschikbaar" && f.taskType === "Routine") score -= 0.75;
+
+  const prob = 1 / (1 + Math.exp(-score));
+  const moved = rng() < prob;
+  if (!moved) {
+    return { moved: false, delta: 0, reason: "Uitgevoerd volgens basisplanning" };
+  }
+
+  let delta = 1;
+  if (f.materialStatus === "Tekort") delta = 2 + Math.floor(rng() * 3);
+  else if (f.taskType === "Non-Routine" && f.estimatedHours >= 6) delta = 2 + Math.floor(rng() * 2);
+  else if (prob > 0.7) delta = 2;
+
+  let reason = "Uitloop door afstemming op de vloer";
+  if (f.materialStatus === "Tekort") reason = "Wachten op onderdeel (materiaaltekort SAP/Maintenix)";
+  else if (f.materialStatus === "Besteld") reason = "Onderdeel vertraagd binnengekomen";
+  else if (f.taskType === "Non-Routine") reason = "Non-routine bevinding vereist extra bewerking";
+  else if (f.powerState === "Power-On") reason = "Wachten op vrijgave Power-On venster";
+  else if (f.requiredSkill === "NDT" || f.requiredSkill === "B2") reason = "Beperkte beschikbaarheid specialistische bevoegdheid (MINT)";
+  else if (f.predecessorCount >= 2) reason = "Wachten op afronding voorgaande afhankelijkheid";
+
+  return { moved: true, delta, reason };
 }
 
 export function generateDataset() {
-  const random = createRandom(SEED);
-  const cardRows: CsvRow[] = [];
-  const depRows: CsvRow[] = [];
-  const reviewRows: CsvRow[] = [];
-  let moved = 0;
-  for (const [checkIndex, [startDate, aircraft]] of CHECKS.entries()) {
-    const checkId = `SYN-2026-${String(checkIndex + 1).padStart(2, "0")}`;
-    const status = checkIndex === CHECKS.length - 1 ? "in_progress" : "finalized";
-    const cards = planCards(checkId, random);
-    const reviews = reviewCards(cards, random);
-    for (const [index, card] of cards.entries()) {
-      const review = reviews[index];
-      for (const predIndex of card.predecessors) {
-        const pred = cards[predIndex];
-        const edge = `${pred.id} -> ${card.id}`;
-        assert(card.start >= pred.start + pred.duration, `Invalid provisional dependency: ${edge}`);
-        assert(review.shift >= reviews[predIndex].shift + pred.duration, `Invalid lead review dependency: ${edge}`);
-        depRows.push([checkId, pred.id, card.id, "planning"]);
-      }
-      cardRows.push([
-        checkId, `${aircraft} | Synthetische C-check`, startDate, card.id, card.taskCode, card.title,
-        card.phase, card.area, formatShift(startDate, card.start), formatShift(startDate, card.start + card.duration),
-        Number(card.critical), `BASE-${checkId}`, "",
-      ]);
-      reviewRows.push([
-        `REV-${card.id}`, checkId, card.id, card.start, review.shift, review.reason, review.relatedCardId, status,
-      ]);
-      moved += Number(review.shift > card.start);
+  const rng = mulberry32(SEED);
+  const cardRows: Record<string, string | number>[] = [];
+  const depRows: Record<string, string | number>[] = [];
+  const reviewRows: Record<string, string | number>[] = [];
+
+  for (const [checkId, startDate, checkName] of CHECKS) {
+    const basePlanId = `BASE-${checkId}`;
+    const generatedCards: Array<{
+      cardId: string;
+      phase: string;
+      discipline: string;
+      workArea: string;
+      startShift: number;
+      endShift: number;
+      estimatedHours: number;
+      isCriticalPath: boolean;
+    }> = [];
+
+    for (let i = 1; i <= CARDS_PER_CHECK; i++) {
+      const disc = pickDiscipline(rng);
+      const areaInfo = pick(rng, disc.areas);
+      const tmpl = pick(rng, disc.templates);
+      const [prefix, phase, powerState, baseTitle] = tmpl;
+      const [minS, maxS] = phaseWindow(phase);
+
+      const isNrc = phase !== "Inkomend" && phase !== "Afronding" && rng() < 0.18;
+      const taskType = isNrc ? "Non-Routine" : "Routine";
+      const estimatedHours = Number(
+        (isNrc ? 2 + rng() * 10 : 1.5 + rng() * 6.5).toFixed(1),
+      );
+      const durShifts = estimatedHours > 8 ? 2 : 1;
+      const startShift = Math.min(
+        TOTAL_SHIFTS - durShifts + 1,
+        minS + Math.floor(rng() * (maxS - minS + 1)),
+      );
+      const endShift = startShift + durShifts - 1;
+      const headcount = estimatedHours >= 7 || rng() < 0.2 ? 2 : 1;
+      const matRoll = rng();
+      const materialStatus = matRoll < 0.06 ? "Tekort" : matRoll < 0.17 ? "Besteld" : "Beschikbaar";
+      const isCriticalPath = (disc.name === "Langs" || disc.name === "Dwars" || disc.name === "Metaal") && rng() < 0.14;
+
+      const cardId = `${checkId}-C${String(i).padStart(4, "0")}`;
+      const taskCode = `${isNrc ? "NRC" : prefix}-${areaInfo.ata}-${String((i % 899) + 100)}`;
+      const title = isNrc
+        ? `[NRC] Aanvullend herstel ${areaInfo.area.toLowerCase()} (${baseTitle.toLowerCase()})`
+        : `${baseTitle} — ${areaInfo.area}`;
+
+      cardRows.push({
+        check_id: checkId,
+        check_name: checkName,
+        start_date: startDate,
+        card_id: cardId,
+        task_code: taskCode,
+        title,
+        phase,
+        work_area: areaInfo.area,
+        discipline: disc.name,
+        ata_zone: areaInfo.ata,
+        task_type: taskType,
+        estimated_hours: estimatedHours,
+        headcount,
+        required_skill: areaInfo.skill,
+        power_state: powerState,
+        material_status: materialStatus,
+        planned_start: shiftIso(startDate, startShift),
+        planned_end: shiftIso(startDate, endShift + 1),
+        is_critical_path: isCriticalPath ? 1 : 0,
+        base_plan_id: basePlanId,
+        simulation_variant: "hangar14_v1",
+      });
+
+      generatedCards.push({
+        cardId,
+        phase,
+        discipline: disc.name,
+        workArea: areaInfo.area,
+        startShift,
+        endShift,
+        estimatedHours,
+        isCriticalPath,
+      });
+    }
+
+    // Bouw ~1.400 acyclische afhankelijkheden (predecessor.endShift < successor.startShift)
+    const byShift = new Map<number, typeof generatedCards>();
+    for (const c of generatedCards) {
+      const bucket = byShift.get(c.startShift) ?? [];
+      bucket.push(c);
+      byShift.set(c.startShift, bucket);
+    }
+
+    const seenEdge = new Set<string>();
+    let targetDeps = 1400;
+    let attempts = 0;
+    while (seenEdge.size < targetDeps && attempts < 12000) {
+      attempts++;
+      const pred = generatedCards[Math.floor(rng() * generatedCards.length)];
+      const nextShift = pred.endShift + 1 + Math.floor(rng() * 4);
+      const candidates = byShift.get(nextShift);
+      if (!candidates || candidates.length === 0) continue;
+      // Kies bij voorkeur dezelfde discipline of een logische vervolgstap
+      const sameDisc = candidates.filter((c) => c.discipline === pred.discipline);
+      const succ = sameDisc.length > 0 && rng() < 0.75 ? pick(rng, sameDisc) : pick(rng, candidates);
+      if (succ.cardId === pred.cardId || succ.startShift <= pred.endShift) continue;
+      const key = `${pred.cardId}->${succ.cardId}`;
+      if (seenEdge.has(key)) continue;
+      seenEdge.add(key);
+      depRows.push({
+        check_id: checkId,
+        predecessor_card_id: pred.cardId,
+        successor_card_id: succ.cardId,
+        origin: pred.isCriticalPath || succ.isCriticalPath ? "critical_path" : "planning",
+      });
     }
   }
 
-  return {
-    files: {
-      "voorlopige_taakkaarten.csv": csv([
-        "check_id", "check_name", "start_date", "card_id", "task_code", "title", "phase", "work_area",
-        "planned_start", "planned_end", "is_critical_path", "base_plan_id", "simulation_variant",
-      ], cardRows),
-      "voorlopige_afhankelijkheden.csv": csv([
-        "check_id", "predecessor_card_id", "successor_card_id", "origin",
-      ], depRows),
-      "leadreview_aanpassingen.csv": csv([
-        "review_id", "check_id", "card_id", "old_shift", "new_shift", "reason", "related_card_id", "status",
-      ], reviewRows),
-    },
-    summary: { checks: CHECKS.length, cards: cardRows.length, dependencies: depRows.length, reviews: reviewRows.length, moved },
-  };
+  // Genereer 35.000 historische lead-trainingsrijen (15 historische C-checks uit 2025)
+  for (let idx = 1; idx <= TRAINING_ROWS; idx++) {
+    const histCheckNum = ((idx - 1) % 15) + 1;
+    const histCheckId = `HIST-2025-${String(histCheckNum).padStart(2, "0")}`;
+    const disc = pickDiscipline(rng);
+    const areaInfo = pick(rng, disc.areas);
+    const tmpl = pick(rng, disc.templates);
+    const [prefix, phase, powerState] = tmpl;
+    const [minS, maxS] = phaseWindow(phase);
+    const isNrc = phase !== "Inkomend" && phase !== "Afronding" && rng() < 0.22;
+    const taskType = isNrc ? "Non-Routine" : "Routine";
+    const estimatedHours = Number((isNrc ? 2 + rng() * 10 : 1.5 + rng() * 6.5).toFixed(1));
+    const durationShifts = estimatedHours > 8 ? 2 : 1;
+    const headcount = estimatedHours >= 7 || rng() < 0.2 ? 2 : 1;
+    const matRoll = rng();
+    const materialStatus = matRoll < 0.08 ? "Tekort" : matRoll < 0.2 ? "Besteld" : "Beschikbaar";
+    const isCriticalPath = (disc.name === "Langs" || disc.name === "Dwars" || disc.name === "Metaal") && rng() < 0.15;
+    const predecessorCount = Math.floor(rng() * 4);
+    const successorCount = Math.floor(rng() * 4);
+    const oldShift = minS + Math.floor(rng() * (maxS - minS + 1));
+
+    const outcome = computeRiskAndOutcome(rng, {
+      phase,
+      discipline: disc.name,
+      taskType,
+      estimatedHours,
+      requiredSkill: areaInfo.skill,
+      powerState,
+      materialStatus,
+      isCriticalPath,
+      predecessorCount,
+    });
+
+    reviewRows.push({
+      review_id: `REV-H-${String(idx).padStart(6, "0")}`,
+      check_id: histCheckId,
+      card_id: `${histCheckId}-C${String(((idx - 1) % 2400) + 1).padStart(4, "0")}`,
+      task_code: `${isNrc ? "NRC" : prefix}-${areaInfo.ata}-${String((idx % 899) + 100)}`,
+      phase,
+      discipline: disc.name,
+      work_area: areaInfo.area,
+      ata_zone: areaInfo.ata,
+      task_type: taskType,
+      estimated_hours: estimatedHours,
+      headcount,
+      required_skill: areaInfo.skill,
+      power_state: powerState,
+      material_status: materialStatus,
+      is_critical_path: isCriticalPath ? 1 : 0,
+      duration_shifts: durationShifts,
+      predecessor_count: predecessorCount,
+      successor_count: successorCount,
+      old_shift: oldShift,
+      new_shift: oldShift + outcome.delta,
+      reason: outcome.reason,
+      related_card_id: "",
+      status: "finalized",
+    });
+  }
+
+  return { cardRows, depRows, reviewRows };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { files, summary } = generateDataset();
-  const output = new URL("../data/generated/", import.meta.url);
-  mkdirSync(output, { recursive: true });
-  for (const [filename, contents] of Object.entries(files)) {
-    writeFileSync(new URL(filename, output), contents, "utf8");
-  }
-  const { checks, cards, dependencies, reviews, moved } = summary;
-  console.log(`Seed ${SEED}: ${checks} checks (5 finalized, 1 in progress), ${cards} cards, ${dependencies} dependencies, ${reviews} reviews (${moved} moved).`);
+function main() {
+  const { cardRows, depRows, reviewRows } = generateDataset();
+  assert.equal(cardRows.length, CHECKS.length * CARDS_PER_CHECK);
+  assert.equal(reviewRows.length, TRAINING_ROWS);
+
+  const outDir = resolve(fileURLToPath(new URL("../data/generated", import.meta.url)));
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(resolve(outDir, "voorlopige_taakkaarten.csv"), `${Papa.unparse(cardRows)}\n`, "utf8");
+  writeFileSync(resolve(outDir, "voorlopige_afhankelijkheden.csv"), `${Papa.unparse(depRows)}\n`, "utf8");
+  writeFileSync(resolve(outDir, "leadreview_aanpassingen.csv"), `${Papa.unparse(reviewRows)}\n`, "utf8");
+
+  console.log(
+    `Generated Hangar 14 dataset: ${cardRows.length} cards (${CHECKS.length} checks), ${depRows.length} dependencies, ${reviewRows.length} ML training rows`,
+  );
 }
+
+const isEntrypoint = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntrypoint) main();

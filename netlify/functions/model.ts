@@ -6,6 +6,7 @@ import {
   listChecks,
   listModelVersions,
   loadDependencies,
+  loadLeadTrainingSamples,
   loadMutations,
   loadReviews,
   loadTaskCards,
@@ -48,7 +49,10 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (req.method === "POST" && pathname === "/api/model/train") {
       await requireAuth(req, ["lead", "admin"]);
-      const checks = await listChecks();
+      const [checks, trainingSamples] = await Promise.all([
+        listChecks(),
+        loadLeadTrainingSamples(),
+      ]);
       const inputs: TrainingCheckInput[] = await Promise.all(
         checks.map(async (check) => {
           const [frozen, cards, dependencies, reviews, mutations] = await Promise.all([
@@ -62,7 +66,7 @@ export default async function handler(req: Request): Promise<Response> {
         }),
       );
 
-      const trained = trainModelFromChecks(inputs);
+      const trained = trainModelFromChecks(inputs, trainingSamples);
       const saved = await saveModelVersion({
         version: trained.artifact.version,
         trainedAt: new Date().toISOString(),

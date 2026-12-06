@@ -147,11 +147,16 @@ export const SafeIdSchema = z
   .regex(SAFE_ID_REGEX, "Alleen letters, cijfers en . _ : - zijn toegestaan.");
 
 export const ImportCsvSchema = z.object({
-  cardsCsv: z.string().min(1, "cardsCsv is verplicht.").max(5 * 1024 * 1024),
-  depsCsv: z.string().max(5 * 1024 * 1024).nullable().optional(),
-  reviewsCsv: z.string().max(5 * 1024 * 1024).nullable().optional(),
+  cardsCsv: z.string().min(1, "cardsCsv is verplicht.").max(20 * 1024 * 1024),
+  depsCsv: z.string().max(20 * 1024 * 1024).nullable().optional(),
+  reviewsCsv: z.string().max(20 * 1024 * 1024).nullable().optional(),
   source: z.string().trim().min(1).max(40).optional(),
   dryRun: z.boolean().optional(),
+  replaceExisting: z.boolean().optional(),
+});
+
+export const ImportTrainingBatchSchema = z.object({
+  reviewsCsv: z.string().min(1, "reviewsCsv is verplicht.").max(4 * 1024 * 1024),
   replaceExisting: z.boolean().optional(),
 });
 

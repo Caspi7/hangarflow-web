@@ -115,6 +115,7 @@ export async function ensureSchema(): Promise<Database> {
     const migrations = await Promise.all([
       readMigration("0001_initial.sql"),
       readMigration("0003_auth_tables.sql"),
+      readMigration("0004_hangar14_disciplines_and_training.sql"),
     ]);
     await applySchema(migrations.join("\n"));
     return db;

@@ -17,6 +17,17 @@ export interface CheckSummary {
   isFrozen?: boolean;
 }
 
+export const DISCIPLINE_BOARDS = [
+  "Langs",
+  "Dwars",
+  "Cockpit",
+  "Elektro",
+  "Metaal",
+  "Cabine",
+] as const;
+
+export type DisciplineBoard = (typeof DISCIPLINE_BOARDS)[number];
+
 export interface TaskCard {
   checkId: string;
   version: number;
@@ -28,8 +39,43 @@ export interface TaskCard {
   plannedStart: string;
   plannedEnd: string;
   isCriticalPath: boolean;
+  discipline?: string;
+  ataZone?: string;
+  taskType?: string;
+  estimatedHours?: number;
+  headcount?: number;
+  requiredSkill?: string;
+  powerState?: string;
+  materialStatus?: string;
   basePlanId: string | null;
   simulationVariant: string | null;
+}
+
+export interface LeadTrainingSample {
+  id?: number;
+  reviewId: string;
+  checkId: string;
+  cardId: string;
+  taskCode: string;
+  phase: string;
+  discipline: string;
+  workArea: string;
+  ataZone: string;
+  taskType: string;
+  estimatedHours: number;
+  headcount: number;
+  requiredSkill: string;
+  powerState: string;
+  materialStatus: string;
+  isCriticalPath: boolean;
+  durationShifts: number;
+  predecessorCount: number;
+  successorCount: number;
+  oldShift: number;
+  newShift: number;
+  movedFlag: boolean;
+  reason: string;
+  status: string;
 }
 
 export interface Dependency {
@@ -106,6 +152,14 @@ export interface BoardCardView {
   startLabel: string;
   endLabel: string;
   isCriticalPath: boolean;
+  discipline: string;
+  ataZone: string;
+  taskType: string;
+  estimatedHours: number;
+  headcount: number;
+  requiredSkill: string;
+  powerState: string;
+  materialStatus: string;
   isMoved: boolean;
   isReviewed: boolean;
 }

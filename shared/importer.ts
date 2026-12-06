@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import * as Papa from "papaparse";
-import type { CsvPreviewResult, Dependency, ImportErrorDetail, TaskCard } from "./types";
+import type { CsvPreviewResult, Dependency, ImportErrorDetail, LeadTrainingSample, TaskCard } from "./types";
+import { inferDiscipline } from "./review";
 
 const papa = ("default" in Papa ? Papa.default : Papa) as typeof Papa;
 
-const MAX_BYTES = 5 * 1024 * 1024;
-const MAX_ROWS = 25_000;
+const MAX_BYTES = 25 * 1024 * 1024;
+const MAX_ROWS = 60_000;
 const MAX_PREVIEW_ROWS = 10;
 
 const CARD_COLUMNS = [
@@ -37,6 +38,7 @@ interface ImportedCheck {
 export interface ParsedImportDataset {
   preview: CsvPreviewResult;
   checks: ImportedCheck[];
+  trainingSamples: LeadTrainingSample[];
   hashes: {
     cardsSha256: string;
     depsSha256: string | null;
@@ -59,7 +61,7 @@ function readCsv(
 ): number {
   if (csv == null) return 0;
   if (Buffer.byteLength(csv, "utf8") > MAX_BYTES) {
-    errors.push({ file, row: 0, column: "", message: "CSV exceeds the 5 MB limit" });
+    errors.push({ file, row: 0, column: "", message: "CSV exceeds the 25 MB limit" });
     return 0;
   }
   if (!csv.trim() && file !== "cards.csv") return 0;
@@ -90,7 +92,7 @@ function readCsv(
     step(result, parser) {
       rowNumber++;
       if (rowNumber > MAX_ROWS + 1) {
-        addError("", "CSV exceeds the 25,000 row limit");
+        addError("", "CSV exceeds the 60,000 row limit");
         parser.abort();
         return;
       }
@@ -198,6 +200,56 @@ function sha256(csv: string): string {
   return createHash("sha256").update(csv).digest("hex");
 }
 
+export function parseTrainingSamplesCsv(reviewsCsv: string): {
+  samples: LeadTrainingSample[];
+  errors: ImportErrorDetail[];
+} {
+  const errors: ImportErrorDetail[] = [];
+  const samples: LeadTrainingSample[] = [];
+  readCsv(reviewsCsv, "reviews.csv", REVIEW_COLUMNS, errors, (row) => {
+    const checkId = row.get("check_id");
+    const cardId = row.get("card_id");
+    const oldShift = readShift(row, "old_shift");
+    const newShift = readShift(row, "new_shift");
+    if (!row.isValid) return;
+
+    const workArea = row.get("work_area") || "Romp Onder";
+    const taskCode = row.get("task_code") || cardId;
+    const estHours = Number(row.get("estimated_hours"));
+    const hc = Number(row.get("headcount"));
+    const dur = Number(row.get("duration_shifts"));
+    const pred = Number(row.get("predecessor_count"));
+    const succ = Number(row.get("successor_count"));
+    const critRaw = row.get("is_critical_path").toLowerCase();
+    samples.push({
+      reviewId: row.get("review_id"),
+      checkId,
+      cardId,
+      taskCode,
+      phase: row.get("phase") || "Inspectie",
+      discipline: row.get("discipline") || inferDiscipline(workArea, "", taskCode),
+      workArea,
+      ataZone: row.get("ata_zone") || "100",
+      taskType: row.get("task_type") || "Routine",
+      estimatedHours: Number.isFinite(estHours) && estHours > 0 ? estHours : 4,
+      headcount: Number.isInteger(hc) && hc > 0 ? hc : 1,
+      requiredSkill: row.get("required_skill") || "B1",
+      powerState: row.get("power_state") || "Any",
+      materialStatus: row.get("material_status") || "Beschikbaar",
+      isCriticalPath: critRaw === "1" || critRaw === "true" || critRaw === "yes",
+      durationShifts: Number.isInteger(dur) && dur > 0 ? dur : 1,
+      predecessorCount: Number.isInteger(pred) && pred >= 0 ? pred : 0,
+      successorCount: Number.isInteger(succ) && succ >= 0 ? succ : 0,
+      oldShift,
+      newShift,
+      movedFlag: oldShift !== newShift,
+      reason: row.get("reason"),
+      status: row.get("status") || "finalized",
+    });
+  });
+  return { samples, errors };
+}
+
 export function parseAndValidateCsv(
   cardsCsv: string,
   depsCsv?: string | null,
@@ -239,15 +291,28 @@ export function parseAndValidateCsv(
 
     const basePlanId = row.get("base_plan_id") || null;
     const simulationVariant = row.get("simulation_variant") || null;
+    const taskCode = row.get("task_code");
+    const title = row.get("title");
+    const workArea = row.get("work_area");
+    const estimatedRaw = Number(row.get("estimated_hours"));
+    const headcountRaw = Number(row.get("headcount"));
     const card = {
       cardId,
-      taskCode: row.get("task_code"),
-      title: row.get("title"),
+      taskCode,
+      title,
       phase: row.get("phase"),
-      workArea: row.get("work_area"),
+      workArea,
       plannedStart,
       plannedEnd,
       isCriticalPath,
+      discipline: row.get("discipline") || inferDiscipline(workArea, title, taskCode),
+      ataZone: row.get("ata_zone") || "100",
+      taskType: row.get("task_type") || "Routine",
+      estimatedHours: Number.isFinite(estimatedRaw) && estimatedRaw > 0 ? estimatedRaw : 4,
+      headcount: Number.isInteger(headcountRaw) && headcountRaw > 0 ? headcountRaw : 1,
+      requiredSkill: row.get("required_skill") || "B1",
+      powerState: row.get("power_state") || "Any",
+      materialStatus: row.get("material_status") || "Beschikbaar",
       basePlanId,
       simulationVariant,
     };
@@ -295,25 +360,69 @@ export function parseAndValidateCsv(
     }
   });
 
+  const trainingSamples: LeadTrainingSample[] = [];
   const totalReviews = readCsv(reviewsCsv, "reviews.csv", REVIEW_COLUMNS, errors, (row) => {
     const checkId = row.get("check_id");
     const cardId = row.get("card_id");
     const relatedCardId = row.get("related_card_id") || null;
     const oldShift = readShift(row, "old_shift");
     const newShift = readShift(row, "new_shift");
-    validateCardReference(row, checkId, cardId, "card_id");
-    if (relatedCardId) validateCardReference(row, checkId, relatedCardId, "related_card_id");
-    if (row.isValid) {
+    const hasActiveCard = Boolean(checkId && cardId && seenCards.has(JSON.stringify([checkId, cardId])));
+    const hasTrainingFeatures = Boolean(row.get("discipline") || row.get("phase") || row.get("task_type"));
+    if (!hasActiveCard && !hasTrainingFeatures) {
+      validateCardReference(row, checkId, cardId, "card_id");
+    }
+    if (hasActiveCard && relatedCardId) validateCardReference(row, checkId, relatedCardId, "related_card_id");
+    if (!row.isValid) return;
+
+    const reviewId = row.get("review_id");
+    const reason = row.get("reason");
+    const status = row.get("status") || "finalized";
+    if (hasActiveCard) {
       checksById.get(checkId)?.reviews.push({
-        reviewId: row.get("review_id"),
+        reviewId,
         cardId,
         oldShift,
         newShift,
-        reason: row.get("reason"),
+        reason,
         relatedCardId,
-        status: row.get("status") || "finalized",
+        status,
       });
     }
+
+    const workArea = row.get("work_area") || "Romp Onder";
+    const taskCode = row.get("task_code") || cardId;
+    const estHours = Number(row.get("estimated_hours"));
+    const hc = Number(row.get("headcount"));
+    const dur = Number(row.get("duration_shifts"));
+    const pred = Number(row.get("predecessor_count"));
+    const succ = Number(row.get("successor_count"));
+    const critRaw = row.get("is_critical_path").toLowerCase();
+    trainingSamples.push({
+      reviewId,
+      checkId,
+      cardId,
+      taskCode,
+      phase: row.get("phase") || "Inspectie",
+      discipline: row.get("discipline") || inferDiscipline(workArea, "", taskCode),
+      workArea,
+      ataZone: row.get("ata_zone") || "100",
+      taskType: row.get("task_type") || "Routine",
+      estimatedHours: Number.isFinite(estHours) && estHours > 0 ? estHours : 4,
+      headcount: Number.isInteger(hc) && hc > 0 ? hc : 1,
+      requiredSkill: row.get("required_skill") || "B1",
+      powerState: row.get("power_state") || "Any",
+      materialStatus: row.get("material_status") || "Beschikbaar",
+      isCriticalPath: critRaw === "1" || critRaw === "true" || critRaw === "yes",
+      durationShifts: Number.isInteger(dur) && dur > 0 ? dur : 1,
+      predecessorCount: Number.isInteger(pred) && pred >= 0 ? pred : 0,
+      successorCount: Number.isInteger(succ) && succ >= 0 ? succ : 0,
+      oldShift,
+      newShift,
+      movedFlag: oldShift !== newShift,
+      reason,
+      status,
+    });
   });
 
   const checkIds = Array.from(checksById.keys()).sort();
@@ -328,6 +437,7 @@ export function parseAndValidateCsv(
       errors,
     },
     checks: checkIds.map((checkId) => checksById.get(checkId)!),
+    trainingSamples,
     hashes: {
       cardsSha256: sha256(cardsCsv),
       depsSha256: depsCsv?.trim() ? sha256(depsCsv) : null,

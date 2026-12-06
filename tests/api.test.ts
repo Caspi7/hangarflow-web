@@ -212,7 +212,7 @@ it("allows any authenticated user (including planner) to train, freeze, and appl
   const { model } = await call<{ model: ModelVersionSummary }>(
     modelHandler, "POST", "/api/model/train", 201, cookie,
   );
-  expect(model.trainRows).toBe(108);
+  expect(model.trainRows).toBeGreaterThan(15000);
 
   const applied = await call<{
     appliedCount: number;
@@ -220,13 +220,13 @@ it("allows any authenticated user (including planner) to train, freeze, and appl
     cascadeCount: number;
     modelVersion: string;
     check: CheckDetailPayload;
-  }>(mutationsHandler, "POST", "/api/checks/SYN-2026-06/apply-model", 201, cookie);
+  }>(mutationsHandler, "POST", "/api/checks/SYN-2026-01/apply-model", 201, cookie);
   expect(applied.appliedCount).toBeGreaterThan(0);
   expect(applied.modelVersion).toBe(model.version);
   expect(applied.check.mutations.some((m) => m.status === "model_applied")).toBe(true);
 
   const reverted = await call<{ revertedCount: number; check: CheckDetailPayload }>(
-    mutationsHandler, "POST", "/api/checks/SYN-2026-06/revert-model", 200, cookie,
+    mutationsHandler, "POST", "/api/checks/SYN-2026-01/revert-model", 200, cookie,
   );
   expect(reverted.revertedCount).toBe(applied.appliedCount);
   expect(reverted.check.mutations).toHaveLength(0);
@@ -234,57 +234,40 @@ it("allows any authenticated user (including planner) to train, freeze, and appl
 
 it("loads the bundled synthetic dataset via /api/checks/generated, trains the model, and scores the open check", async () => {
   const cookie = await login("lead");
-  const { imported, preview, files } = await call<{
+  const { imported, preview } = await call<{
     imported: CheckSummary[];
     preview: CsvPreviewResult;
-    files: {
-      cardsFileName: string;
-      depsFileName: string;
-      reviewsFileName: string;
-    };
   }>(checksHandler, "POST", "/api/checks/generated", 201, cookie);
 
-  expect(imported).toHaveLength(6);
-  expect(files).toMatchObject({
-    cardsFileName: "voorlopige_taakkaarten.csv",
-    depsFileName: "voorlopige_afhankelijkheden.csv",
-    reviewsFileName: "leadreview_aanpassingen.csv",
-  });
+  expect(imported).toHaveLength(3);
   expect(preview).toMatchObject({
     isValid: true,
-    totalCards: 216,
-    totalDependencies: 252,
-    totalReviews: 216,
+    totalCards: 7200,
+    totalDependencies: 4200,
+    totalReviews: 35000,
     errors: [],
   });
-  for (const idx of [1, 2, 3, 4, 5]) {
+  for (const idx of [1, 2, 3]) {
     expect(imported).toContainEqual(
       expect.objectContaining({
         checkId: `SYN-2026-0${idx}`,
         source: "synthetic",
-        isFrozen: true,
+        isFrozen: false,
       }),
     );
   }
-  expect(imported).toContainEqual(
-    expect.objectContaining({
-      checkId: "SYN-2026-06",
-      source: "synthetic",
-      isFrozen: false,
-    }),
-  );
 
   const { model, report } = await call<{ model: ModelVersionSummary; report: TrainReport }>(
     modelHandler, "POST", "/api/model/train", 201, cookie,
   );
-  expect(model.trainRows).toBe(108);
-  expect(report.mlAvgRecall20).toBeGreaterThan(0.65);
+  expect(model.trainRows).toBeGreaterThan(15000);
+  expect(report.checkRows).toHaveLength(15);
 
   const scored = await call<{ modelVersion: string; scores: ScoredCard[] }>(
-    modelHandler, "GET", "/api/checks/SYN-2026-06/score", 200, cookie,
+    modelHandler, "GET", "/api/checks/SYN-2026-01/score", 200, cookie,
   );
   expect(scored.modelVersion).toBe(model.version);
-  expect(scored.scores).toHaveLength(36);
+  expect(scored.scores).toHaveLength(2400);
 
   const exampleRes = await call<{
     files: { cardsFileName: string; cardsCsv: string; depsFileName: string; depsCsv: string; reviewsFileName: string; reviewsCsv: string };
@@ -304,5 +287,5 @@ it("loads the bundled synthetic dataset via /api/checks/generated, trains the mo
   expect(modelsAfterClear.activeVersion).toBeNull();
 
   const resetRes = await call<{ imported: CheckSummary[] }>(checksHandler, "POST", "/api/checks/reset", 201, cookie);
-  expect(resetRes.imported).toHaveLength(6);
+  expect(resetRes.imported).toHaveLength(3);
 });

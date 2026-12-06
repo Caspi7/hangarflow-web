@@ -1,8 +1,15 @@
 import type { Config } from "@netlify/functions";
-import { clearDatasetData, isCheckFrozen, listChecks, upsertImportedCheck } from "../../db/repository.ts";
+import {
+  appendLeadTrainingSamples,
+  clearDatasetData,
+  clearLeadTrainingSamples,
+  isCheckFrozen,
+  listChecks,
+  upsertImportedCheck,
+} from "../../db/repository.ts";
 import { requireAuth } from "../../shared/auth.ts";
-import { parseAndValidateCsv } from "../../shared/importer.ts";
-import { assertSafeId, ImportCsvSchema } from "../../shared/security.ts";
+import { parseAndValidateCsv, parseTrainingSamplesCsv } from "../../shared/importer.ts";
+import { assertSafeId, ImportCsvSchema, ImportTrainingBatchSchema } from "../../shared/security.ts";
 import type { CheckSummary } from "../../shared/types.ts";
 import {
   buildCheckDetailPayload,
@@ -63,6 +70,10 @@ async function importParsedDataset(
     importedIds.push(chk.checkId);
   }
 
+  if (parsed.trainingSamples.length > 0) {
+    await appendLeadTrainingSamples(parsed.trainingSamples);
+  }
+
   const allChecks = await enrichChecksWithFrozen(await listChecks());
   const imported = allChecks.filter((c) => importedIds.includes(c.checkId));
   return { preview: parsed.preview, imported };
@@ -81,6 +92,29 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (req.method === "GET" && pathname === "/api/checks/example-files") {
       const generated = await readGeneratedCsvFiles();
+      const part = url.searchParams.get("part");
+      if (part === "cards") {
+        return jsonResponse({ part, fileName: "voorlopige_taakkaarten.csv", csv: generated.cardsCsv }, 200);
+      }
+      if (part === "deps") {
+        return jsonResponse({ part, fileName: "voorlopige_afhankelijkheden.csv", csv: generated.depsCsv }, 200);
+      }
+      if (part === "reviews-1" || part === "reviews-2") {
+        const lines = generated.reviewsCsv.trimEnd().split(/\r?\n/);
+        const header = lines[0] ?? "";
+        const dataLines = lines.slice(1);
+        const mid = Math.ceil(dataLines.length / 2);
+        const slice = part === "reviews-1" ? dataLines.slice(0, mid) : dataLines.slice(mid);
+        return jsonResponse(
+          {
+            part,
+            fileName: "leadreview_aanpassingen.csv",
+            csv: `${[header, ...slice].join("\n")}\n`,
+            hasMore: part === "reviews-1",
+          },
+          200,
+        );
+      }
       return jsonResponse(
         {
           files: {
@@ -152,20 +186,25 @@ export default async function handler(req: Request): Promise<Response> {
       }
       return jsonResponse(
         {
-          message: `Standaard dataset (seed=2026) hersteld als schone werkset: ${imported.length} checks, ${preview.totalCards} taakkaarten.`,
+          message: `Standaard Hangar 14 dataset hersteld: ${imported.length} C-checks (${preview.totalCards} taakkaarten), ${preview.totalReviews} ML-trainingsrijen.`,
           imported,
           preview,
-          files: {
-            cardsFileName: "voorlopige_taakkaarten.csv",
-            cardsCsv: generated.cardsCsv,
-            depsFileName: "voorlopige_afhankelijkheden.csv",
-            depsCsv: generated.depsCsv,
-            reviewsFileName: "leadreview_aanpassingen.csv",
-            reviewsCsv: generated.reviewsCsv,
-          },
         },
         201,
       );
+    }
+
+    if (req.method === "POST" && pathname === "/api/checks/import-training-batch") {
+      const body = ImportTrainingBatchSchema.parse(await parseJsonBody(req));
+      const { samples, errors } = parseTrainingSamplesCsv(body.reviewsCsv);
+      if (errors.length > 0) {
+        return jsonResponse({ error: "Trainings-CSV validatie mislukt.", errors }, 400);
+      }
+      if (body.replaceExisting) {
+        await clearLeadTrainingSamples();
+      }
+      const inserted = await appendLeadTrainingSamples(samples);
+      return jsonResponse({ inserted }, 201);
     }
 
     if (req.method === "POST" && pathname === "/api/checks/import") {
@@ -219,6 +258,7 @@ export const config: Config = {
     "/api/checks/clear",
     "/api/checks/reset",
     "/api/checks/import",
+    "/api/checks/import-training-batch",
     "/api/checks/:checkId",
   ],
 };

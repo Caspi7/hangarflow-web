@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
-import type {
-  AiAdviceResponse,
-  BoardCardView,
-  CheckDetailPayload,
-  CheckSummary,
-  DependencyDetailView,
-  MoveValidationResult,
+import {
+  DISCIPLINE_BOARDS,
+  type AiAdviceResponse,
+  type BoardCardView,
+  type CheckDetailPayload,
+  type CheckSummary,
+  type DependencyDetailView,
+  type MoveValidationResult,
 } from "../../shared/types.ts";
 import { ApiError } from "../api/client.ts";
 import { AiAdviceCard } from "../components/AiAdviceCard.tsx";
@@ -72,10 +73,15 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 }) => {
   const [viewMode, setViewMode] = useState<"board" | "list">("board");
   const [search, setSearch] = useState<string>("");
+  const [disciplineFilter, setDisciplineFilter] = useState<string>("");
   const [phaseFilter, setPhaseFilter] = useState<string>("");
   const [workAreaFilter, setWorkAreaFilter] = useState<string>("");
+  const [taskTypeFilter, setTaskTypeFilter] = useState<string>("");
+  const [materialFilter, setMaterialFilter] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [shiftWindowStart, setShiftWindowStart] = useState<number>(1);
+  const [expandAllCells, setExpandAllCells] = useState<boolean>(false);
+  const [expandedCells, setExpandedCells] = useState<Set<string>>(() => new Set());
 
   const [sortKey, setSortKey] = useState<string>("displayedShift");
   const [sortAsc, setSortAsc] = useState<boolean>(true);
@@ -117,18 +123,22 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     const q = search.trim().toLowerCase();
     return cards.filter((c) => {
       if (q) {
-        const hay = `${c.cardId} ${c.taskCode} ${c.title} ${c.workArea} ${c.phase}`.toLowerCase();
+        const hay = `${c.cardId} ${c.taskCode} ${c.title} ${c.workArea} ${c.phase} ${c.discipline} ${c.ataZone}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
+      if (disciplineFilter && c.discipline !== disciplineFilter) return false;
       if (phaseFilter && c.phase !== phaseFilter) return false;
       if (workAreaFilter && c.workArea !== workAreaFilter) return false;
+      if (taskTypeFilter && c.taskType !== taskTypeFilter) return false;
+      if (materialFilter && c.materialStatus !== materialFilter) return false;
       if (statusFilter === "Ongewijzigd" && (c.isMoved || c.isReviewed)) return false;
       if (statusFilter === "Verplaatst" && !c.isMoved) return false;
+      if (statusFilter === "Model verplaatst" && !modelMovedCardIds.has(c.cardId)) return false;
       if (statusFilter === "Beoordeeld" && !c.isReviewed) return false;
       if (statusFilter === "Kritiek pad" && !c.isCriticalPath) return false;
       return true;
     });
-  }, [cards, search, phaseFilter, workAreaFilter, statusFilter]);
+  }, [cards, search, disciplineFilter, phaseFilter, workAreaFilter, taskTypeFilter, materialFilter, statusFilter, modelMovedCardIds]);
 
   const sortedCards = useMemo(() => {
     const copy = [...filteredCards];
@@ -197,9 +207,11 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     }
   }, [minMaxShift.min, minMaxShift.max]);
 
+  const SHIFT_WINDOW_SIZE = 15; // 5 dagen x 3 shifts
+  const SHIFT_CAPACITY_HOURS = 48; // ~6 monteurs x 8u per bord/shift
+
   const visibleShifts = useMemo(() => {
-    const windowSize = 6;
-    const end = Math.min(minMaxShift.max, shiftWindowStart + windowSize - 1);
+    const end = Math.min(minMaxShift.max, shiftWindowStart + SHIFT_WINDOW_SIZE - 1);
     const list: number[] = [];
     for (let s = shiftWindowStart; s <= end; s++) {
       list.push(s);
@@ -207,10 +219,41 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     return list;
   }, [shiftWindowStart, minMaxShift.max]);
 
-  const boardWorkAreas = useMemo(() => {
-    const set = new Set(filteredCards.map((c) => c.workArea));
-    return Array.from(set).sort();
-  }, [filteredCards]);
+  const boardDisciplines = useMemo(() => {
+    if (disciplineFilter) return [disciplineFilter];
+    return [...DISCIPLINE_BOARDS];
+  }, [disciplineFilter]);
+
+  const cardsByDisciplineShift = useMemo(() => {
+    const map = new Map<string, BoardCardView[]>();
+    for (const c of filteredCards) {
+      const key = `${c.discipline}::${c.displayedShift}`;
+      const bucket = map.get(key);
+      if (bucket) bucket.push(c);
+      else map.set(key, [c]);
+    }
+    for (const bucket of map.values()) {
+      bucket.sort((a, b) => {
+        const aModel = modelMovedCardIds.has(a.cardId) ? 1 : 0;
+        const bModel = modelMovedCardIds.has(b.cardId) ? 1 : 0;
+        if (aModel !== bModel) return bModel - aModel;
+        if (a.isCriticalPath !== b.isCriticalPath) return Number(b.isCriticalPath) - Number(a.isCriticalPath);
+        if (a.taskType !== b.taskType) return a.taskType === "Non-Routine" ? -1 : 1;
+        return a.taskCode.localeCompare(b.taskCode);
+      });
+    }
+    return map;
+  }, [filteredCards, modelMovedCardIds]);
+
+  const dayRanges = useMemo(() => {
+    const totalDays = Math.max(1, Math.ceil(minMaxShift.max / 3));
+    const ranges: Array<{ label: string; startShift: number }> = [];
+    for (let d = 1; d <= totalDays; d += 5) {
+      const endD = Math.min(totalDays, d + 4);
+      ranges.push({ label: `Dag ${d}–${endD}`, startShift: (d - 1) * 3 + 1 });
+    }
+    return ranges;
+  }, [minMaxShift.max]);
 
   const cardDependencies = useMemo<DependencyDetailView[]>(() => {
     if (!selectedCard) return [];
@@ -418,6 +461,12 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
       clear: () => setSearch(""),
     });
   }
+  if (disciplineFilter) {
+    activeFilterChips.push({
+      label: `Bord: ${disciplineFilter}`,
+      clear: () => setDisciplineFilter(""),
+    });
+  }
   if (phaseFilter) {
     activeFilterChips.push({
       label: `Fase: ${phaseFilter}`,
@@ -428,6 +477,18 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
     activeFilterChips.push({
       label: `Werkgebied: ${workAreaFilter}`,
       clear: () => setWorkAreaFilter(""),
+    });
+  }
+  if (taskTypeFilter) {
+    activeFilterChips.push({
+      label: `Type: ${taskTypeFilter}`,
+      clear: () => setTaskTypeFilter(""),
+    });
+  }
+  if (materialFilter) {
+    activeFilterChips.push({
+      label: `Materiaal: ${materialFilter}`,
+      clear: () => setMaterialFilter(""),
     });
   }
   if (statusFilter) {
@@ -573,6 +634,20 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
           <select
             className="select"
+            aria-label="Filter op bord/discipline"
+            value={disciplineFilter}
+            onChange={(e) => setDisciplineFilter(e.target.value)}
+          >
+            <option value="">Alle 6 borden</option>
+            {DISCIPLINE_BOARDS.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
             aria-label="Filter op fase"
             value={phaseFilter}
             onChange={(e) => setPhaseFilter(e.target.value)}
@@ -601,6 +676,29 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
 
           <select
             className="select"
+            aria-label="Filter op taaktype"
+            value={taskTypeFilter}
+            onChange={(e) => setTaskTypeFilter(e.target.value)}
+          >
+            <option value="">Alle types</option>
+            <option value="Routine">Routine</option>
+            <option value="Non-Routine">Non-Routine (NRC)</option>
+          </select>
+
+          <select
+            className="select"
+            aria-label="Filter op materiaal"
+            value={materialFilter}
+            onChange={(e) => setMaterialFilter(e.target.value)}
+          >
+            <option value="">Alle materiaal</option>
+            <option value="Beschikbaar">Beschikbaar</option>
+            <option value="Besteld">Besteld</option>
+            <option value="Tekort">Materiaaltekort</option>
+          </select>
+
+          <select
+            className="select"
             aria-label="Filter op status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -608,6 +706,7 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
             <option value="">Alle statussen</option>
             <option value="Ongewijzigd">Ongewijzigd</option>
             <option value="Verplaatst">Verplaatst</option>
+            <option value="Model verplaatst">Model verplaatst</option>
             <option value="Beoordeeld">Beoordeeld</option>
             <option value="Kritiek pad">Kritiek pad</option>
           </select>
@@ -624,26 +723,39 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
         <div className="section-card" style={{ flex: 1 }}>
           {viewMode === "board" ? (
             <>
-              <div className="section-card-header">
+              <div className="section-card-header" style={{ flexWrap: "wrap", gap: 8 }}>
                 <h3 className="section-title">
-                  <span>Planbord (Werkgebied × Shift)</span>
+                  <span>Planbord (6 Borden × Shiftvenster)</span>
                 </h3>
-                <div className="row-gap-6">
+                <div className="row-gap-6" style={{ flexWrap: "wrap" }}>
+                  {dayRanges.map((r) => {
+                    const isActiveRange =
+                      shiftWindowStart >= r.startShift &&
+                      shiftWindowStart < r.startShift + SHIFT_WINDOW_SIZE;
+                    return (
+                      <button
+                        key={r.label}
+                        type="button"
+                        className={`btn btn-sm${isActiveRange ? " btn-primary" : ""}`}
+                        onClick={() => setShiftWindowStart(r.startShift)}
+                      >
+                        {r.label}
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
                     className="btn btn-sm"
                     disabled={shiftWindowStart <= minMaxShift.min}
                     onClick={() =>
-                      setShiftWindowStart((s) => Math.max(minMaxShift.min, s - 6))
+                      setShiftWindowStart((s) => Math.max(minMaxShift.min, s - SHIFT_WINDOW_SIZE))
                     }
                   >
                     <FluentIcon name="arrow-left" size={13} />
-                    <span>Vorige</span>
+                    <span>Vorige 5d</span>
                   </button>
                   <span className="mono" style={{ fontSize: 12 }}>
-                    Shifts {visibleShifts[0] ?? 1}–
-                    {visibleShifts[visibleShifts.length - 1] ?? 1} (van{" "}
-                    {minMaxShift.max})
+                    S{visibleShifts[0] ?? 1}–S{visibleShifts[visibleShifts.length - 1] ?? 1} / S{minMaxShift.max}
                   </span>
                   <button
                     type="button"
@@ -653,46 +765,81 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                     }
                     onClick={() =>
                       setShiftWindowStart((s) =>
-                        Math.min(minMaxShift.max, s + 6),
+                        Math.min(minMaxShift.max, s + SHIFT_WINDOW_SIZE),
                       )
                     }
                   >
-                    <span>Volgende</span>
+                    <span>Volgende 5d</span>
                     <FluentIcon name="arrow-right" size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${expandAllCells ? " btn-teal" : ""}`}
+                    onClick={() => setExpandAllCells((v) => !v)}
+                    title="Toon alle taakkaarten in elke zichtbare cel of alleen de top-3 per cel"
+                  >
+                    {expandAllCells ? "Compacte cellen" : "Alle kaarten uitklappen"}
                   </button>
                 </div>
               </div>
 
               <div className="board-matrix-wrap">
-                {boardWorkAreas.length === 0 ? (
+                {filteredCards.length === 0 ? (
                   <div style={{ padding: 20, color: "var(--muted)" }}>
-                    Geen taakkaarten gevonden voor deze filters. Laad eerst de demo of
+                    Geen taakkaarten gevonden voor deze filters. Laad eerst een dataset of
                     pas filters aan.
                   </div>
                 ) : (
                   <table className="board-matrix">
                     <thead>
                       <tr>
-                        <th className="board-area-cell">Werkgebied</th>
-                        {visibleShifts.map((shift) => (
-                          <th key={shift}>Shift {shift}</th>
-                        ))}
+                        <th className="board-area-cell">Bord / Discipline</th>
+                        {visibleShifts.map((shift) => {
+                          const day = Math.floor((shift - 1) / 3) + 1;
+                          const slot = ((shift - 1) % 3) + 1;
+                          const slotLabel = slot === 1 ? "O" : slot === 2 ? "M" : "N";
+                          return (
+                            <th key={shift} title={`Dag ${day}, Shift ${shift}`}>
+                              S{shift} <span className="muted-text">(D{day}{slotLabel})</span>
+                            </th>
+                          );
+                        })}
                       </tr>
                     </thead>
                     <tbody>
-                      {boardWorkAreas.map((area) => (
-                        <tr key={area}>
-                          <td className="board-area-cell">{area}</td>
+                      {boardDisciplines.map((disc) => (
+                        <tr key={disc}>
+                          <td className="board-area-cell">
+                            <div style={{ fontWeight: 700 }}>{disc}</div>
+                            <div className="muted-text" style={{ fontSize: 11 }}>
+                              {filteredCards.filter((c) => c.discipline === disc).length} taken
+                            </div>
+                          </td>
                           {visibleShifts.map((shift) => {
-                            const cellCards = filteredCards.filter(
-                              (c) =>
-                                c.workArea === area && c.displayedShift === shift,
-                            );
+                            const cellKey = `${disc}::${shift}`;
+                            const cellCards = cardsByDisciplineShift.get(cellKey) ?? [];
+                            const totalHours = cellCards.reduce((sum, c) => sum + c.estimatedHours, 0);
+                            const modelCount = cellCards.filter((c) => modelMovedCardIds.has(c.cardId)).length;
+                            const isExpanded = expandAllCells || expandedCells.has(cellKey);
+                            const visibleCellCards = isExpanded ? cellCards : cellCards.slice(0, 3);
+                            const hiddenCount = Math.max(0, cellCards.length - visibleCellCards.length);
+                            const overCapacity = totalHours > SHIFT_CAPACITY_HOURS;
                             return (
                               <td key={shift}>
-                                {cellCards.map((card) => {
-                                  const isSel =
-                                    selectedCard?.cardId === card.cardId;
+                                {cellCards.length > 0 && (
+                                  <div className={`board-cell-summary${overCapacity ? " is-over" : ""}`}>
+                                    <span>
+                                      {cellCards.length}t · {totalHours.toFixed(0)}u/{SHIFT_CAPACITY_HOURS}u
+                                    </span>
+                                    {modelCount > 0 && (
+                                      <span className="board-cell-model-badge">
+                                        Model +{modelCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+                                {visibleCellCards.map((card) => {
+                                  const isSel = selectedCard?.cardId === card.cardId;
                                   const isModelMoved = modelMovedCardIds.has(card.cardId);
                                   return (
                                     <div
@@ -720,18 +867,40 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     >
                                       <div className="board-card-code">
                                         <span>{card.taskCode}</span>
-                                        {card.isMoved && (
-                                          <span>
-                                            {isModelMoved ? "Model " : ""}S{card.plannedShift}→S{card.currentShift}
-                                          </span>
-                                        )}
+                                        <span>{card.estimatedHours}u · {card.requiredSkill}</span>
                                       </div>
                                       <div className="board-card-title">
                                         {card.title}
                                       </div>
+                                      {(card.taskType === "Non-Routine" || card.materialStatus === "Tekort" || card.isMoved) && (
+                                        <div className="board-card-badges">
+                                          {card.taskType === "Non-Routine" && <span className="mini-tag is-nrc">NRC</span>}
+                                          {card.materialStatus === "Tekort" && <span className="mini-tag is-mat">Tekort</span>}
+                                          {card.isMoved && (
+                                            <span className="mini-tag is-shift">
+                                              {isModelMoved ? "Model " : ""}S{card.plannedShift}→S{card.currentShift}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
                                     </div>
                                   );
                                 })}
+                                {hiddenCount > 0 && (
+                                  <button
+                                    type="button"
+                                    className="board-cell-more-btn"
+                                    onClick={() =>
+                                      setExpandedCells((prev) => {
+                                        const next = new Set(prev);
+                                        next.add(cellKey);
+                                        return next;
+                                      })
+                                    }
+                                  >
+                                    +{hiddenCount} meer tonen
+                                  </button>
+                                )}
                               </td>
                             );
                           })}
@@ -743,17 +912,27 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               </div>
             </>
           ) : (
-            <DataGrid
-              rows={sortedCards}
-              columns={listColumns}
-              rowKey={(c) => c.cardId}
-              selectedKey={selectedCard?.cardId ?? null}
-              onSelect={(c) => onSelectCard(c.cardId)}
-              sortKey={sortKey}
-              sortAsc={sortAsc}
-              onSortChange={handleSort}
-              emptyText="Geen taakkaarten gevonden voor deze selectie."
-            />
+            <div className="col-gap-7" style={{ flex: 1, minHeight: 0 }}>
+              {sortedCards.length > 300 && (
+                <div className="banner banner-info">
+                  <FluentIcon name="notes" size={13} />
+                  <span>
+                    Lijstweergave toont de eerste 300 van {sortedCards.length} gefilterde taakkaarten voor snelle weergave. Gebruik de zoekbalk of filters om te verfijnen.
+                  </span>
+                </div>
+              )}
+              <DataGrid
+                rows={sortedCards.slice(0, 300)}
+                columns={listColumns}
+                rowKey={(c) => c.cardId}
+                selectedKey={selectedCard?.cardId ?? null}
+                onSelect={(c) => onSelectCard(c.cardId)}
+                sortKey={sortKey}
+                sortAsc={sortAsc}
+                onSortChange={handleSort}
+                emptyText="Geen taakkaarten gevonden voor deze selectie."
+              />
+            </div>
           )}
         </div>
 
@@ -834,10 +1013,24 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                   </div>
                   <strong style={{ fontSize: 13.5 }}>{selectedCard.title}</strong>
                   <div className="kv-grid">
+                    <span className="kv-label">Bord / ATA-zone</span>
+                    <span>
+                      <strong>{selectedCard.discipline}</strong> · Zone {selectedCard.ataZone}
+                    </span>
                     <span className="kv-label">Fase / Gebied</span>
                     <span>
                       {selectedCard.phase} · {selectedCard.workArea}
                     </span>
+                    <span className="kv-label">Type / Skill</span>
+                    <span>
+                      {selectedCard.taskType} · {selectedCard.requiredSkill} ({selectedCard.headcount}p)
+                    </span>
+                    <span className="kv-label">Manuren / Power</span>
+                    <span>
+                      {selectedCard.estimatedHours} uur · {selectedCard.powerState}
+                    </span>
+                    <span className="kv-label">Materiaal</span>
+                    <span>{selectedCard.materialStatus}</span>
                     <span className="kv-label">Gepland / Huidig</span>
                     <span className="mono">
                       Shift {selectedCard.plannedShift} → Shift{" "}

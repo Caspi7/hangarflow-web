@@ -3,6 +3,7 @@ import type {
   CheckSummary,
   Dependency,
   EvalCheckDisplayRow,
+  LeadTrainingSample,
   ModelArtifact,
   MutationRecord,
   ReviewAdvice,
@@ -10,6 +11,7 @@ import type {
   TaskCard,
   TrainReport,
 } from "./types";
+import { inferDiscipline } from "./review";
 
 export interface TrainingCheckInput {
   check: CheckSummary;
@@ -35,9 +37,9 @@ interface CheckSamples {
   rows: Sample[];
 }
 
-const LEARNING_RATE = 0.15;
+const LEARNING_RATE = 0.18;
 const L2 = 0.01;
-const EPOCHS = 220;
+const EPOCHS = 140;
 const MIN_STD = 1e-6;
 
 function compareText(a: string, b: string): number {
@@ -57,11 +59,23 @@ function predecessorsByCard(dependencies: Dependency[]): Map<string, Dependency[
 
 function numericFeatures(card: TaskCard, plannedShift: number, predecessorCount: number): NumericFeatures {
   const duration = durationShifts(card.plannedStart, card.plannedEnd);
-  return [duration, duration * 8, plannedShift, predecessorCount, Number(card.isCriticalPath)];
+  const hours = card.estimatedHours ?? duration * 8;
+  return [duration, hours, plannedShift, predecessorCount, Number(card.isCriticalPath)];
 }
 
 function categoryKeys(card: TaskCard): string[] {
-  return [`T:${card.taskCode}`, `P:${card.phase}`, `W:${card.workArea}`];
+  const disc = card.discipline || inferDiscipline(card.workArea, card.title, card.taskCode);
+  return [
+    `T:${card.taskCode}`,
+    `P:${card.phase}`,
+    `W:${card.workArea}`,
+    `D:${disc}`,
+    `TT:${card.taskType || "Routine"}`,
+    `SK:${card.requiredSkill || "B1"}`,
+    `PW:${card.powerState || "Any"}`,
+    `MAT:${card.materialStatus || "Beschikbaar"}`,
+    `AZ:${card.ataZone || "100"}`,
+  ];
 }
 
 function buildSamples(inputs: TrainingCheckInput[]): CheckSamples[] {
@@ -247,14 +261,81 @@ function scoreSample(artifact: ModelArtifact, numeric: NumericFeatures, card: Ta
   return predict(normalize(numeric, artifact.numMeans, stds), categoryIndices(card, artifact.vocab), artifact.weights, artifact.bias);
 }
 
-export function trainModelFromChecks(inputs: TrainingCheckInput[]): {
+function buildSamplesFromLeadHistory(trainingSamples: LeadTrainingSample[]): CheckSamples[] {
+  const byCheck = new Map<string, Sample[]>();
+  for (const s of trainingSamples) {
+    const card: TaskCard = {
+      checkId: s.checkId,
+      version: 1,
+      cardId: s.cardId,
+      taskCode: s.taskCode,
+      title: "",
+      phase: s.phase,
+      workArea: s.workArea,
+      plannedStart: "2025-01-01T06:00:00+01:00",
+      plannedEnd: "2025-01-01T14:00:00+01:00",
+      isCriticalPath: s.isCriticalPath,
+      discipline: s.discipline,
+      ataZone: s.ataZone,
+      taskType: s.taskType,
+      estimatedHours: s.estimatedHours,
+      headcount: s.headcount,
+      requiredSkill: s.requiredSkill,
+      powerState: s.powerState,
+      materialStatus: s.materialStatus,
+      basePlanId: s.checkId,
+      simulationVariant: "historical",
+    };
+    const numeric: NumericFeatures = [
+      s.durationShifts,
+      s.estimatedHours,
+      s.oldShift,
+      s.predecessorCount,
+      Number(s.isCriticalPath),
+    ];
+    const bucket = byCheck.get(s.checkId) ?? [];
+    bucket.push({ card, numeric, label: s.movedFlag ? 1 : 0 });
+    byCheck.set(s.checkId, bucket);
+  }
+  return Array.from(byCheck.entries())
+    .sort(([a], [b]) => compareText(a, b))
+    .map(([checkId, rows]) => ({
+      check: {
+        checkId,
+        checkName: `Historische C-check ${checkId}`,
+        startDate: "2025-01-01",
+        basePlanId: checkId,
+        simulationVariant: "historical",
+        activeVersion: 1,
+        source: "historical",
+        createdAt: "2025-01-01T00:00:00Z",
+        updatedAt: "2025-01-01T00:00:00Z",
+        cardCount: rows.length,
+        dependencyCount: 0,
+        reviewCount: rows.length,
+        criticalCount: rows.filter((r) => r.card.isCriticalPath).length,
+      },
+      basePlanId: checkId,
+      rows,
+    }));
+}
+
+export function trainModelFromChecks(
+  inputs: TrainingCheckInput[],
+  trainingSamples: LeadTrainingSample[] = [],
+): {
   artifact: ModelArtifact;
   report: TrainReport;
   trainRows: number;
   accuracy: number;
   f1Score: number;
 } {
-  const samples = buildSamples(inputs);
+  const fromChecks = buildSamples(inputs);
+  const activeCheckIds = new Set(fromChecks.map((s) => s.check.checkId));
+  const fromHistory = buildSamplesFromLeadHistory(
+    trainingSamples.filter((s) => !activeCheckIds.has(s.checkId)),
+  );
+  const samples = [...fromHistory, ...fromChecks];
   if (samples.reduce((total, sample) => total + sample.rows.length, 0) < 10) {
     throw new Error("Te weinig beoordeelde kaarten in afgeronde reviews (minimaal 10 nodig).");
   }
@@ -432,7 +513,7 @@ export function planModelAdjustments(params: {
   const eligible = scored.filter(
     (item) => !alreadyModelMoved.has(item.cardId) && (states.get(item.cardId)?.isMoved === false),
   );
-  let candidates = eligible.filter((item) => item.mlScore >= threshold);
+  let candidates = eligible.filter((item) => item.mlScore >= threshold).slice(0, 40);
   if (candidates.length === 0) {
     candidates = eligible.slice(0, 3);
   }
