@@ -253,10 +253,11 @@ export const api = {
     checkId: string,
     postReview: boolean,
     signal?: AbortSignal,
+    includeScores = false,
   ): Promise<CheckDetailPayload> {
     const encoded = encodeURIComponent(checkId);
     return requestJson<CheckDetailPayload>(
-      `/api/checks/${encoded}?postReview=${postReview ? "true" : "false"}`,
+      `/api/checks/${encoded}?postReview=${postReview ? "true" : "false"}${includeScores ? "&scores=true" : ""}`,
       { signal },
     );
   },

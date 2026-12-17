@@ -197,15 +197,28 @@ describe("security controls through the API", () => {
     expect(control.status).toBe(200);
     expect(await control.json()).toMatchObject({ piiRedacted: false });
 
-    const advice = await aiAdviseHandler(
-      authenticatedRequest("/api/ai/advise", "POST", { ...card, question: piiQuestion }),
-    );
-    expect(advice.status).toBe(200);
-    expect(await advice.json()).toMatchObject({ ...card, mode: "local-fallback", piiRedacted: true });
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({
+        samenvatting: "Advies", risicoNiveau: "laag", aanbevolenActie: "Controleer",
+        aandachtspunten: ["Planning"], beperkingen: "Test",
+      }) }] } }],
+    }));
+    try {
+      const advice = await aiAdviseHandler(
+        authenticatedRequest("/api/ai/advise", "POST", { ...card, question: piiQuestion }),
+      );
+      expect(advice.status).toBe(200);
+      expect(await advice.json()).toMatchObject({ ...card, mode: "gemini", piiRedacted: true });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(mockFetch.mock.calls[0][1]?.body).not.toContain("planner@example.com");
+    } finally {
+      mockFetch.mockRestore();
+    }
 
     const logs = await auditLogs();
     expect(logs).toHaveLength(2);
-    expect(logs[0]).toMatchObject({ ...card, actionType: "advise", status: "fallback_ok", piiRedacted: true });
+    expect(logs[0]).toMatchObject({ ...card, actionType: "advise", status: "ok", piiRedacted: true });
     expect(logs[1]).toMatchObject({ ...card, actionType: "advise", status: "fallback_ok", piiRedacted: false });
   });
 

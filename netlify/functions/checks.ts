@@ -253,7 +253,7 @@ export default async function handler(req: Request): Promise<Response> {
       }
       const checkId = assertSafeId(rawCheckId, "checkId");
       const includeReviews = url.searchParams.get("postReview") === "true";
-      const payload = await buildCheckDetailPayload(checkId, includeReviews);
+      const payload = await buildCheckDetailPayload(checkId, includeReviews, url.searchParams.get("scores") === "true");
       return jsonResponse(payload, 200);
     }
 

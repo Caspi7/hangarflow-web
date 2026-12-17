@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { ZodError } from "zod";
 import {
   getCheckById,
+  getActiveModelVersion,
   isCheckFrozen,
   loadDependencies,
   loadMutations,
@@ -11,10 +12,11 @@ import {
 import { AuthError } from "../../shared/auth.ts";
 import { buildBoardCards } from "../../shared/review.ts";
 import { SafeIdError } from "../../shared/security.ts";
-import type { CheckDetailPayload, CheckSummary } from "../../shared/types.ts";
+import { scoreCheckWithArtifact } from "../../shared/ml.ts";
+import type { ModelArtifact, CheckDetailPayload, CheckSummary } from "../../shared/types.ts";
 
 export const APP_NAME = "HangarFlow Web";
-export const APP_VERSION = "2.5.1";
+export const APP_VERSION = "2.5.3";
 
 export function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -124,21 +126,39 @@ export async function readGeneratedCsvFiles(): Promise<{
 export async function buildCheckDetailPayload(
   checkId: string,
   includeReviews = false,
+  includeScores = false,
 ): Promise<CheckDetailPayload> {
   const check = await getCheckById(checkId);
   if (!check) {
     throw new HttpError(404, `Check '${checkId}' niet gevonden.`);
   }
 
-  const [cards, dependencies, reviews, mutations, frozen] = await Promise.all([
+  const [cards, dependencies, reviews, mutations, frozen, model] = await Promise.all([
     loadTaskCards(checkId, check.activeVersion),
     loadDependencies(checkId, check.activeVersion),
-    includeReviews ? loadReviews(checkId, check.activeVersion) : Promise.resolve([]),
+    includeReviews || includeScores ? loadReviews(checkId, check.activeVersion) : Promise.resolve([]),
     loadMutations(checkId, check.activeVersion),
     isCheckFrozen(checkId, check.activeVersion),
+    includeScores ? getActiveModelVersion().catch(() => undefined) : undefined,
   ]);
 
-  const boardCards = buildBoardCards(check.startDate, cards, reviews, mutations, includeReviews);
+  let scoring: CheckDetailPayload["scoring"];
+  if (includeScores && model !== undefined) {
+    try {
+      scoring = {
+        modelVersion: model?.version ?? null,
+        scores: scoreCheckWithArtifact({
+          artifact: model ? (model.artifactJson as unknown as ModelArtifact) : null,
+          checkStartDate: check.startDate, cards, dependencies, reviews, mutations,
+        }),
+      };
+    } catch {
+      // Keep the board available if the active model cannot score this check.
+      scoring = { modelVersion: null, scores: [] };
+    }
+  }
+  const visibleReviews = includeReviews ? reviews : [];
+  const boardCards = buildBoardCards(check.startDate, cards, visibleReviews, mutations, includeReviews);
   const summary: CheckSummary = {
     ...check,
     isFrozen: frozen,
@@ -155,7 +175,8 @@ export async function buildCheckDetailPayload(
       successorCardId: d.successorCardId,
       origin: d.origin,
     })),
-    reviews,
+    reviews: visibleReviews,
+    scoring,
     mutations,
   };
 }
