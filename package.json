@@ -1,9 +1,9 @@
 {
   "name": "hangarflow-web",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "private": true,
   "type": "module",
-  "description": "HangarFlow Web v2.5.0 — C-check en onderhoudsplanning met PostgreSQL, sessiebeveiliging, server-side ML-training en Google Gemini API-integratie (met lokale fallback)",
+  "description": "HangarFlow Web v2.5.1 — C-check en onderhoudsplanning met PostgreSQL, sessiebeveiliging, server-side ML-training en Google Gemini API-integratie (met lokale fallback)",
   "license": "ELv2",
   "scripts": {
     "dev": "vite",
