@@ -22,7 +22,9 @@ interface PlanningViewProps {
   checkDetail: CheckDetailPayload | null;
   activeModelVersion: string | null;
   selectedCardId: string | null;
+  postReview: boolean;
   busy: boolean;
+  onTogglePostReview: (next: boolean) => Promise<void>;
   onSelectCheck: (checkId: string) => void;
   onSelectCard: (cardId: string) => void;
   onMoveCard: (payload: {
@@ -64,7 +66,9 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
   checkDetail,
   activeModelVersion,
   selectedCardId,
+  postReview,
   busy,
+  onTogglePostReview,
   onSelectCheck,
   onSelectCard,
   onMoveCard,
@@ -644,6 +648,29 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
               </button>
             </div>
 
+            <div className="segmented" role="group" aria-label="Planningsstand">
+              <button
+                type="button"
+                className={`segmented-btn${!postReview ? " is-active" : ""}`}
+                aria-pressed={!postReview}
+                disabled={busy}
+                onClick={() => void onTogglePostReview(false)}
+                title="Toon oorspronkelijke planning vóór model- of leadreview-verplaatsingen"
+              >
+                <span>Oorspronkelijk</span>
+              </button>
+              <button
+                type="button"
+                className={`segmented-btn${postReview ? " is-active" : ""}`}
+                aria-pressed={postReview}
+                disabled={busy}
+                onClick={() => void onTogglePostReview(true)}
+                title="Toon planning na model- en leadreview-verplaatsingen"
+              >
+                <span>Na leadreview</span>
+              </button>
+            </div>
+
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -1197,6 +1224,21 @@ export const PlanningView: React.FC<PlanningViewProps> = ({
                                     }
                                   >
                                     +{hiddenCount} meer tonen
+                                  </button>
+                                )}
+                                {!expandAllCells && (expandedCellLimits.get(cellKey) ?? 0) > 3 && (
+                                  <button
+                                    type="button"
+                                    className="board-cell-more-btn"
+                                    onClick={() =>
+                                      setExpandedCellLimits((prev) => {
+                                        const next = new Map(prev);
+                                        next.delete(cellKey);
+                                        return next;
+                                      })
+                                    }
+                                  >
+                                    Inklappen
                                   </button>
                                 )}
                               </td>

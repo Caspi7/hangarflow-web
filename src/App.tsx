@@ -169,6 +169,7 @@ export const App: React.FC = () => {
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
+  const [postReview, setPostReview] = useState<boolean>(true);
   const [moreOpen, setMoreOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [aboutModalTab, setAboutModalTab] = useState<"about" | "tech" | null>(null);
@@ -297,7 +298,7 @@ export const App: React.FC = () => {
   const fetchCheckData = useCallback(
     async (checkId: string, signal?: AbortSignal) => {
       const [detail, scoreRes] = await Promise.all([
-        api.getCheckDetail(checkId, false, signal),
+        api.getCheckDetail(checkId, postReview, signal),
         api.scoreCheck(checkId, signal).catch((err) => {
           if (err instanceof ApiError && err.status === 401) throw err;
           return {
@@ -1159,7 +1160,14 @@ export const App: React.FC = () => {
               checkDetail={checkDetail}
               activeModelVersion={activeModelVersion}
               selectedCardId={selectedCardId}
+              postReview={postReview}
               busy={busy}
+              onTogglePostReview={async (next) => {
+                setPostReview(next);
+                if (!activeCheckId) return;
+                const detail = await api.getCheckDetail(activeCheckId, next);
+                setCheckDetail(detail);
+              }}
               onSelectCheck={(id) => void handleSelectCheck(id)}
               onSelectCard={(cardId) => setSelectedCardId(cardId)}
               onMoveCard={handleMoveCard}

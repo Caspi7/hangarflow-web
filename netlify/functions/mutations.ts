@@ -45,9 +45,11 @@ export default async function handler(req: Request): Promise<Response> {
       throw new HttpError(404, `Check '${checkId}' niet gevonden.`);
     }
 
+    const includePostReview = url.searchParams.get("postReview") === "true";
+
     if (action === "freeze") {
       const frozen = await finalizeCheckReview(checkId, check.activeVersion);
-      const detail = await buildCheckDetailPayload(checkId, false);
+      const detail = await buildCheckDetailPayload(checkId, includePostReview);
       return jsonResponse({ frozen, check: detail }, 200);
     }
 
@@ -87,7 +89,7 @@ export default async function handler(req: Request): Promise<Response> {
 
       const directCount = plannedMoves.filter((m) => !m.isCascade).length;
       const cascadeCount = plannedMoves.filter((m) => m.isCascade).length;
-      const detail = await buildCheckDetailPayload(checkId, false);
+      const detail = await buildCheckDetailPayload(checkId, true);
       return jsonResponse(
         {
           appliedCount: plannedMoves.length,
@@ -105,7 +107,7 @@ export default async function handler(req: Request): Promise<Response> {
         throw new HttpError(400, "Deze planning is afgerond en bevroren; modelaanpassingen terugdraaien is vergrendeld.");
       }
       const revertedCount = await deleteModelMutations(checkId, check.activeVersion);
-      const detail = await buildCheckDetailPayload(checkId, false);
+      const detail = await buildCheckDetailPayload(checkId, true);
       return jsonResponse({ revertedCount, check: detail }, 200);
     }
     if (action === "undo") {
@@ -126,7 +128,7 @@ export default async function handler(req: Request): Promise<Response> {
       }
 
       const undone = await deleteMutationById(target.id);
-      const detail = await buildCheckDetailPayload(checkId, false);
+      const detail = await buildCheckDetailPayload(checkId, includePostReview);
       return jsonResponse({ undone, check: detail }, 200);
     }
 
@@ -172,7 +174,7 @@ export default async function handler(req: Request): Promise<Response> {
         status: "applied",
       });
 
-      const detail = await buildCheckDetailPayload(checkId, false);
+      const detail = await buildCheckDetailPayload(checkId, includePostReview);
       return jsonResponse({ mutation, validation, check: detail }, 201);
     }
 

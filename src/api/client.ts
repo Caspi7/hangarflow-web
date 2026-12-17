@@ -273,7 +273,7 @@ export const api = {
   ): Promise<{ mutation: MutationRecord; check: CheckDetailPayload }> {
     const encoded = encodeURIComponent(checkId);
     return requestJson<{ mutation: MutationRecord; check: CheckDetailPayload }>(
-      `/api/checks/${encoded}/move`,
+      `/api/checks/${encoded}/move?postReview=true`,
       {
         method: "POST",
         body: JSON.stringify(body),
@@ -289,7 +289,7 @@ export const api = {
   ): Promise<{ undone: boolean; check: CheckDetailPayload }> {
     const encoded = encodeURIComponent(checkId);
     return requestJson<{ undone: boolean; check: CheckDetailPayload }>(
-      `/api/checks/${encoded}/undo`,
+      `/api/checks/${encoded}/undo?postReview=true`,
       {
         method: "POST",
         body: JSON.stringify(mutationId !== undefined ? { mutationId } : {}),
@@ -304,7 +304,7 @@ export const api = {
   ): Promise<{ frozen: boolean; check: CheckDetailPayload }> {
     const encoded = encodeURIComponent(checkId);
     return requestJson<{ frozen: boolean; check: CheckDetailPayload }>(
-      `/api/checks/${encoded}/freeze`,
+      `/api/checks/${encoded}/freeze?postReview=true`,
       {
         method: "POST",
         body: "{}",
