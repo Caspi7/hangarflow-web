@@ -95,7 +95,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.4.0",
+    version: "2.5.0",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
