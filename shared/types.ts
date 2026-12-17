@@ -255,6 +255,7 @@ export interface ScoredCard {
 }
 
 export interface CheckDetailPayload {
+  scoring?: { modelVersion: string | null; scores: ScoredCard[] };
   check: CheckSummary;
   isFrozen: boolean;
   cards: BoardCardView[];

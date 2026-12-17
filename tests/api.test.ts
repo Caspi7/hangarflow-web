@@ -95,7 +95,7 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
-    version: "2.5.1",
+    version: "2.5.3",
     dbMode: "pglite",
     aiConfigured: false,
     activeModelVersion: null,
@@ -267,6 +267,11 @@ it("loads the bundled synthetic dataset via /api/checks/generated, trains the mo
   );
   expect(scored.modelVersion).toBe(model.version);
   expect(scored.scores).toHaveLength(2400);
+  const combined = await call<CheckDetailPayload>(
+    checksHandler, "GET", "/api/checks/SYN-2026-01?postReview=true&scores=true", 200, cookie,
+  );
+  expect(combined.scoring).toEqual(scored);
+  expect(Buffer.byteLength(JSON.stringify(combined))).toBeLessThan(4_500_000);
 
   const exampleRes = await call<{
     files: { cardsFileName: string; cardsCsv: string; depsFileName: string; depsCsv: string; reviewsFileName: string; reviewsCsv: string };

@@ -165,7 +165,7 @@ export const App: React.FC = () => {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [etaLabel, setEtaLabel] = useState<string>("");
   const [statusText, setStatusText] = useState<string>(
-    "Gereed · Verbinden met HangarFlow Web v2.5.2 backend...",
+    "Gereed · Verbinden met HangarFlow Web v2.5.3 backend...",
   );
 
   const [hoverHint, setHoverHint] = useState<string | null>(null);
@@ -297,19 +297,11 @@ export const App: React.FC = () => {
 
   const fetchCheckData = useCallback(
     async (checkId: string, signal?: AbortSignal) => {
-      const [detail, scoreRes] = await Promise.all([
-        api.getCheckDetail(checkId, postReview, signal),
-        api.scoreCheck(checkId, signal).catch((err) => {
-          if (err instanceof ApiError && err.status === 401) throw err;
-          return {
-            modelVersion: null,
-            scores: [] as ScoredCard[],
-          };
-        }),
-      ]);
+      const detail = await api.getCheckDetail(checkId, postReview, signal, true);
+      if (signal?.aborted) return;
       setCheckDetail(detail);
-      setScoresModelVersion(scoreRes.modelVersion);
-      setScores(scoreRes.scores);
+      setScoresModelVersion(detail.scoring?.modelVersion ?? null);
+      setScores(detail.scoring?.scores ?? []);
       if (detail.cards.length > 0) {
         setSelectedCardId((prev) =>
           prev && detail.cards.some((c) => c.cardId === prev)
@@ -320,43 +312,50 @@ export const App: React.FC = () => {
         setSelectedCardId(null);
       }
     },
-    [],
+    [postReview],
   );
 
   const refreshAll = useCallback(
     async (preferredCheckId?: string | null) => {
       try {
         await startOperation("Gegevens vernieuwen...", "~1s", async (signal, setPct) => {
+          const loadChecks = async () => {
+            const checksRes = await api.listChecks(signal);
+            if (signal.aborted) return checksRes;
+            setChecks(checksRes.checks);
+            setPct(45);
+            const targetId =
+              preferredCheckId &&
+              checksRes.checks.some((c) => c.checkId === preferredCheckId)
+                ? preferredCheckId
+                : activeCheckId &&
+                    checksRes.checks.some((c) => c.checkId === activeCheckId)
+                  ? activeCheckId
+                  : checksRes.checks[0]?.checkId ?? null;
+
+            setActiveCheckId(targetId);
+            if (targetId) {
+              await fetchCheckData(targetId, signal);
+            } else {
+              setCheckDetail(null);
+              setScores([]);
+            }
+            return checksRes;
+          };
+
           const [healthRes, checksRes, modelsRes, auditRes] = await Promise.all([
             api.getHealth(signal),
-            api.listChecks(signal),
+            loadChecks(),
             api.getModels(signal),
             api.getAudit(signal),
           ]);
-          setPct(60);
+          if (signal.aborted) return;
           setHealth(healthRes);
-          setChecks(checksRes.checks);
           setModelVersions(modelsRes.versions);
           setActiveModelVersion(modelsRes.activeVersion);
           setAuditLogs(auditRes.logs);
           setSecurityPosture(auditRes.posture);
 
-          const targetId =
-            preferredCheckId &&
-            checksRes.checks.some((c) => c.checkId === preferredCheckId)
-              ? preferredCheckId
-              : activeCheckId &&
-                  checksRes.checks.some((c) => c.checkId === activeCheckId)
-                ? activeCheckId
-                : checksRes.checks[0]?.checkId ?? null;
-
-          setActiveCheckId(targetId);
-          if (targetId) {
-            await fetchCheckData(targetId, signal);
-          } else {
-            setCheckDetail(null);
-            setScores([]);
-          }
           setPct(100);
           setStatusText(
             checksRes.checks.length > 0
@@ -910,7 +909,7 @@ export const App: React.FC = () => {
       <div className="login-shell">
         <div className="login-card" style={{ alignItems: "center", textAlign: "center" }}>
           <AppLogo size={36} />
-          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.5.2</div>
+          <div style={{ fontWeight: 650 }}>HangarFlow Web v2.5.3</div>
           <div className="muted-text" style={{ fontSize: 12.5 }}>
             Sessie controleren...
           </div>
@@ -935,10 +934,10 @@ export const App: React.FC = () => {
     <div className="app-shell">
       {/* Band 1: Top Command Bar (46px, fits comfortably at 1280x800) */}
       <header className="command-bar" aria-label="Hoofdbalk">
-        <div className="cmd-brand-badge" title={`HangarFlow Web v${health?.version ?? "2.5.2"}`}>
+        <div className="cmd-brand-badge" title={`HangarFlow Web v${health?.version ?? "2.5.3"}`}>
           <AppLogo size={18} />
           <span>HangarFlow Web</span>
-          <span className="cmd-brand-version">v{health?.version ?? "2.5.2"}</span>
+          <span className="cmd-brand-version">v{health?.version ?? "2.5.3"}</span>
         </div>
 
         {/* 1. Primary CTA: Reset naar standaard dataset */}
