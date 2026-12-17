@@ -192,7 +192,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
             </div>
             <p className="guide-card-body">
               Gemini genereert uitsluitend adviserende knelpuntenbriefings. Alleen een
-              bevoegde gebruiker met rol <span className="mono">lead</span> kan
+              ingelogde gebruiker (<span className="mono">planner</span>) kan
               taakkaarten verplaatsen of de definitieve C-check planning bevriezen.
             </p>
           </div>

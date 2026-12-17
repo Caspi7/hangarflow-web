@@ -311,7 +311,7 @@ export interface AiAuditLog {
   createdAt: string;
 }
 
-export type UserRole = "lead" | "planner" | "admin";
+export type UserRole = "planner";
 
 export interface AuthUser {
   id: number;

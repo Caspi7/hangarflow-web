@@ -105,7 +105,7 @@ describe("security controls through the API", () => {
     await resetDatabaseForTests();
 
     const login = await authHandler(request("/api/auth/login", "POST", {
-      username: "lead",
+      username: "planner",
       password: "HangarFlow2026!",
     }));
     expect(login.status).toBe(200);
@@ -255,23 +255,7 @@ describe("security controls through the API", () => {
   });
 
   describe("Risk 4: authentication, session security, and brute-force protection", () => {
-    it("returns a JSON 403 when a planner tries to publish a model", async () => {
-      const login = await authHandler(request("/api/auth/login", "POST", {
-        username: "planner",
-        password: "HangarFlow2026!",
-      }));
-      expect(login.status).toBe(200);
-      const plannerCookie = login.headers.get("Set-Cookie")?.split(";", 1)[0];
-
-      const response = await modelHandler(request("/api/model/publish", "POST", {
-        version: "unknown-version",
-      }, undefined, plannerCookie));
-      expect(response.status).toBe(403);
-      expect(response.headers.get("Content-Type")).toBe("application/json; charset=utf-8");
-      expect(await response.json()).toEqual({ error: "Onvoldoende rechten voor deze actie." });
-    });
-
-    it("lets a lead reach model publishing and returns 404 for an unknown version", async () => {
+    it("lets an authenticated planner reach model publishing and returns 404 for an unknown version", async () => {
       const response = await modelHandler(authenticatedRequest("/api/model/publish", "POST", {
         version: "unknown-version",
       }));
@@ -279,17 +263,25 @@ describe("security controls through the API", () => {
       expect(await response.json()).toEqual({ error: "Modelversie 'unknown-version' niet gevonden." });
     });
 
-    it("creates a planner when public registration requests the lead role", async () => {
+    it("registers new accounts with the default planner role", async () => {
       const username = "new-planner";
       const response = await authHandler(request("/api/auth/register", "POST", {
         username,
         displayName: "New Planner",
         password: "TestPassword123!",
-        role: "lead",
       }));
       expect(response.status).toBe(201);
       expect(await response.json()).toMatchObject({ authenticated: true, user: { username, role: "planner" } });
       expect(await findUserByUsername(username)).toMatchObject({ role: "planner" });
+    });
+
+    it("requires authentication for hard reset and clears configured data when authenticated", async () => {
+      const unauth = await checksHandler(request("/api/checks/hard-reset", "POST"));
+      expect(unauth.status).toBe(401);
+
+      const reset = await checksHandler(authenticatedRequest("/api/checks/hard-reset", "POST"));
+      expect(reset.status).toBe(200);
+      expect(await reset.json()).toMatchObject({ cleared: true, hardReset: true });
     });
 
     it("requires a session for AI advice and demo import", async () => {
@@ -307,7 +299,7 @@ describe("security controls through the API", () => {
     it("returns 429 with Retry-After after ten failed login attempts from one client", async () => {
       vi.spyOn(Date, "now").mockReturnValue(AUTH_RATE_LIMIT_WINDOW_MS * 10);
       const loginWithWrongPassword = () => authHandler(request("/api/auth/login", "POST", {
-        username: "lead",
+        username: "planner",
         password: "incorrect-password",
       }, "192.0.2.20"));
 

@@ -507,6 +507,40 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleHardResetDataset = async (): Promise<string | null> => {
+    try {
+      return await startOperation(
+        "Harde reset uitvoeren (alle geconfigureerde data wissen)...",
+        "~1s",
+        async (signal, setPct) => {
+          const res = await api.hardResetDataset(signal);
+          setPct(65);
+          setChecks([]);
+          setActiveCheckId(null);
+          setCheckDetail(null);
+          setSelectedCardId(null);
+          setScores([]);
+          setScoresModelVersion(null);
+          setModelVersions([]);
+          setActiveModelVersion(null);
+          setLatestTrainReport(null);
+          setAuditLogs([]);
+          const [healthRes, auditRes] = await Promise.all([
+            api.getHealth(signal),
+            api.getAudit(signal),
+          ]);
+          setHealth(healthRes);
+          setAuditLogs(auditRes.logs);
+          setSecurityPosture(auditRes.posture);
+          setStatusText(res.message);
+          return res.message;
+        },
+      );
+    } catch {
+      return null;
+    }
+  };
+
   const handleSelectCheck = async (checkId: string) => {
     setActiveCheckId(checkId);
     try {
@@ -1194,6 +1228,11 @@ export const App: React.FC = () => {
               onRefreshAudit={handleRefreshAudit}
               onRefreshHealth={handleRefreshHealth}
               onRunSecurityTestAdvice={handleRunSecurityTestAdvice}
+              onResetDataset={async () => {
+                await handleResetDataset();
+              }}
+              onClearDataset={handleClearDataset}
+              onHardResetDataset={handleHardResetDataset}
             />
           )}
         </Suspense>

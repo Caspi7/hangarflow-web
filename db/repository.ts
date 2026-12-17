@@ -546,6 +546,24 @@ export async function clearDatasetData(): Promise<void> {
   });
 }
 
+export async function hardResetConfiguredData(): Promise<void> {
+  const db = await ensureSchema();
+  await db.transaction(async (tx) => {
+    await tx.delete(mutations);
+    await tx.delete(reviews);
+    await tx.delete(dependencies);
+    await tx.delete(taskCards);
+    await tx.delete(planVersions);
+    await tx.delete(checks);
+    await tx.delete(rawImports);
+    await tx.delete(modelVersions);
+    await tx.delete(leadTrainingSamples);
+    await tx.delete(aiAuditLogs);
+    await tx.delete(rateLimits);
+    await tx.delete(settings);
+  });
+}
+
 export async function clearLeadTrainingSamples(): Promise<void> {
   const db = await ensureSchema();
   await db.delete(leadTrainingSamples);

@@ -50,7 +50,7 @@ async function call<T>(
   return payload as T;
 }
 
-async function login(username: "lead" | "planner"): Promise<string> {
+async function login(username: "planner"): Promise<string> {
   const response = await authHandler(new Request("http://localhost/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -90,9 +90,8 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
   expect(await countUsers()).toBe(0);
   const authStatus = await call<AuthStatusResponse>(authHandler, "GET", "/api/auth/me", 200);
   expect(authStatus).toEqual({ authenticated: false, user: null });
-  expect(await findUserByUsername("lead")).toMatchObject({ role: "lead" });
   expect(await findUserByUsername("planner")).toMatchObject({ role: "planner" });
-  const cookie = await login("lead");
+  const cookie = await login("planner");
 
   const health = await call<HealthStatus>(healthHandler, "GET", "/api/health", 200, cookie);
   expect(health).toMatchObject({
@@ -206,13 +205,8 @@ it("imports, replans, freezes, trains, scores, and audits a demo check through t
 });
 
 it("allows any authenticated user (including planner) to train, freeze, and apply the model to planning", async () => {
-  const plannerCookie = await login("planner");
-  await call(checksHandler, "POST", "/api/checks/reset", 403, plannerCookie);
-
-  const leadCookie = await login("lead");
-  await call(checksHandler, "POST", "/api/checks/reset", 201, leadCookie);
-
-  const cookie = plannerCookie;
+  const cookie = await login("planner");
+  await call(checksHandler, "POST", "/api/checks/reset", 201, cookie);
 
   const { model } = await call<{ model: ModelVersionSummary }>(
     modelHandler, "POST", "/api/model/train", 201, cookie,
@@ -238,7 +232,7 @@ it("allows any authenticated user (including planner) to train, freeze, and appl
 });
 
 it("loads the bundled synthetic dataset via /api/checks/generated, trains the model, and scores the open check", async () => {
-  const cookie = await login("lead");
+  const cookie = await login("planner");
   const { imported, preview } = await call<{
     imported: CheckSummary[];
     preview: CsvPreviewResult;

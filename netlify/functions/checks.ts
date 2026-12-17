@@ -4,6 +4,7 @@ import {
   clearDatasetData,
   clearLeadTrainingSamples,
   getFrozenCheckVersions,
+  hardResetConfiguredData,
   listChecks,
   upsertImportedCheck,
 } from "../../db/repository.ts";
@@ -130,12 +131,26 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/checks/clear") {
-      await requireAuth(req, ["lead", "admin"]);
+      await requireAuth(req);
       await clearDatasetData();
       return jsonResponse(
         {
           cleared: true,
           message: "Actieve dataset en getrainde modelversies gewist.",
+        },
+        200,
+      );
+    }
+
+    if (req.method === "POST" && pathname === "/api/checks/hard-reset") {
+      await requireAuth(req);
+      await hardResetConfiguredData();
+      return jsonResponse(
+        {
+          cleared: true,
+          hardReset: true,
+          message:
+            "Harde reset voltooid: alle geconfigureerde data, modelversies, instellingen en auditlogs zijn gewist.",
         },
         200,
       );
@@ -171,7 +186,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && (pathname === "/api/checks/generated" || pathname === "/api/checks/reset")) {
-      await requireAuth(req, ["lead", "admin"]);
+      await requireAuth(req);
       const generated = await readGeneratedCsvFiles();
       const { preview, imported } = await importParsedDataset(
         generated.cardsCsv,
@@ -215,7 +230,7 @@ export default async function handler(req: Request): Promise<Response> {
 
       const replaceExisting = body.replaceExisting ?? false;
       if (replaceExisting) {
-        await requireAuth(req, ["lead", "admin"]);
+        await requireAuth(req);
       }
 
       const { preview, imported } = await importParsedDataset(
@@ -255,6 +270,7 @@ export const config: Config = {
     "/api/checks/generated",
     "/api/checks/example-files",
     "/api/checks/clear",
+    "/api/checks/hard-reset",
     "/api/checks/reset",
     "/api/checks/import",
     "/api/checks/import-training-batch",

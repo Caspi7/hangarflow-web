@@ -48,7 +48,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/model/train") {
-      await requireAuth(req, ["planner", "lead", "admin"]);
+      await requireAuth(req);
       const [checks, trainingSamples] = await Promise.all([
         listChecks(),
         loadLeadTrainingSamples(),
@@ -77,7 +77,7 @@ export default async function handler(req: Request): Promise<Response> {
     }
 
     if (req.method === "POST" && pathname === "/api/model/publish") {
-      await requireAuth(req, ["lead", "admin"]);
+      await requireAuth(req);
       const body = PublishModelSchema.parse(await parseJsonBody(req));
       const published = await publishModelVersion(body.version);
       if (!published) {

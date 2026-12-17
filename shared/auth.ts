@@ -46,7 +46,7 @@ export const RegisterSchema = z.object({
     .string()
     .min(8, "Wachtwoord moet minimaal 8 tekens bevatten.")
     .max(200),
-  role: z.enum(["planner", "lead"]).default("planner"),
+  role: z.enum(["planner"]).default("planner"),
 });
 
 export function hashPassword(password: string): string {
@@ -145,12 +145,6 @@ export async function ensureDemoUsersSeeded(): Promise<void> {
     password: string;
   }> = [
     {
-      username: "lead",
-      displayName: "Lead Engineer (Demo)",
-      role: "lead",
-      password: process.env.DEMO_LEAD_PASSWORD?.trim() || "HangarFlow2026!",
-    },
-    {
       username: "planner",
       displayName: "Check Planner (Demo)",
       role: "planner",
@@ -186,8 +180,7 @@ export async function revokeRequestSession(req: Request): Promise<void> {
   await deleteSession(hashSessionToken(rawToken));
 }
 
-function normalizeRole(role: string): UserRole {
-  if (role === "lead" || role === "admin") return role;
+function normalizeRole(_role: string): UserRole {
   return "planner";
 }
 

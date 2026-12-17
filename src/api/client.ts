@@ -88,7 +88,7 @@ export const api = {
       username: string;
       displayName: string;
       password: string;
-      role: "lead" | "planner";
+      role: "planner";
     },
     signal?: AbortSignal,
   ): Promise<AuthStatusResponse> {
@@ -151,6 +151,16 @@ export const api = {
     signal?: AbortSignal,
   ): Promise<{ cleared: boolean; message: string }> {
     return requestJson("/api/checks/clear", {
+      method: "POST",
+      body: "{}",
+      signal,
+    });
+  },
+
+  hardResetDataset(
+    signal?: AbortSignal,
+  ): Promise<{ cleared: boolean; hardReset: boolean; message: string }> {
+    return requestJson("/api/checks/hard-reset", {
       method: "POST",
       body: "{}",
       signal,

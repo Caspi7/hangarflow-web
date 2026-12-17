@@ -77,11 +77,11 @@ const GUIDE_SECTIONS: {
     subtitle: "Aan de slag met HangarFlow Web v2.4.0",
     cards: [
       {
-        title: "1. Inloggen & RBAC-rollen (lead / planner)",
+        title: "1. Inloggen & sessiebeveiliging (planner)",
         badge: { label: "PostgreSQL Sessie", tone: "teal" },
         body: "HangarFlow Web v2.4.0 gebruikt PostgreSQL-sessiebeveiliging met een HttpOnly sessiecookie, 6 discipline-borden, live CPM kritiek pad met Gantt-weergave, en server-side ML-training.",
         example:
-          "Gebruik op het inlogscherm de snelvulknoppen 'Vul Lead in (lead)' en 'Vul Planner in (planner)' om beide rollen direct te testen.",
+          "Gebruik op het inlogscherm de snelvulknop om het standaard demo-account (planner / HangarFlow2026!) direct in te vullen.",
       },
       {
         title: "2. Voorbeelddata, standaard dataset of eigen CSV laden",
@@ -138,8 +138,8 @@ const GUIDE_SECTIONS: {
       },
       {
         title: "Live Security Self-Tests (tabblad Test & Debug)",
-        badge: { label: "OWASP LLM01 + RBAC", tone: "success" },
-        body: "Het tabblad 'Test & Debug' bundelt drie live zelftests: Prompt Injection (HTTP 400 blokkade), PII-maskering (e-mail/tel/BSN/PH-BVA → piiRedacted: true) en RBAC-rolcontrole (POST /api/model/train → lead 200/201 vs planner 403).",
+        badge: { label: "OWASP LLM01", tone: "success" },
+        body: "Het tabblad 'Test & Debug' bundelt live zelftests voor Prompt Injection (HTTP 400 blokkade) en PII-maskering (e-mail/tel/BSN/PH-BVA → piiRedacted: true), plus meerdere reset-opties inclusief een harde reset.",
         example:
           "Bekijk daarnaast direct de live ai_audit_logs tabel, de Security Posture checklist en de /api/health systeemdiagnostiek.",
       },
@@ -291,8 +291,8 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             </div>
             <ul style={{ margin: "4px 0 0 18px", padding: 0, display: "grid", gap: 4 }}>
               <li>
-                <strong>RBAC-handhaving:</strong> strikte rolcontrole (
-                <span className="mono">lead</span> vs. <span className="mono">planner</span>) op
+                <strong>Sessiebeveiliging:</strong> HttpOnly sessiecookies en
+                standaard <span className="mono">planner</span>-authenticatie op
                 mutaties, datasetbeheer en modelpublicatie.
               </li>
               <li>
@@ -326,8 +326,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               </li>
               <li>
                 Nieuw Fluent Inlog- &amp; Registratiescherm met PostgreSQL-sessiebeveiliging
-                (HttpOnly cookie), RBAC-rollen (<span className="mono">lead</span> vs.{" "}
-                <span className="mono">planner</span>) en 1-klik demo-inlogknoppen.
+                (HttpOnly cookie) voor het standaard <span className="mono">planner</span>-account.
               </li>
               <li>
                 Gescheiden tabbladen: <strong>AI-Briefing</strong> (check-brede

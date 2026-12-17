@@ -68,7 +68,7 @@ export default async function handler(req: Request): Promise<Response> {
         id: userRow.id,
         username: userRow.username,
         displayName: userRow.displayName,
-        role: userRow.role === "lead" || userRow.role === "admin" ? userRow.role : "planner",
+        role: "planner",
       };
 
       return jsonResponse(
@@ -100,11 +100,10 @@ export default async function handler(req: Request): Promise<Response> {
         throw new HttpError(409, `Gebruikersnaam '${body.username}' bestaat al.`);
       }
 
-      const caller = await getAuthenticatedUser(req);
       const created = await createUser({
         username: body.username,
         displayName: body.displayName,
-        role: caller?.role === "lead" || caller?.role === "admin" ? body.role : "planner",
+        role: "planner",
         passwordHash: hashPassword(body.password),
       });
 
@@ -113,7 +112,7 @@ export default async function handler(req: Request): Promise<Response> {
         id: created.id,
         username: created.username,
         displayName: created.displayName,
-        role: created.role === "lead" || created.role === "admin" ? created.role : "planner",
+        role: "planner",
       };
 
       return jsonResponse(
