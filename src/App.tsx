@@ -1213,6 +1213,7 @@ export const App: React.FC = () => {
 
           {activeTab === "ai" && (
             <AiBriefingView
+              key={activeCheckId}
               checks={checks}
               activeCheckId={activeCheckId}
               health={health}

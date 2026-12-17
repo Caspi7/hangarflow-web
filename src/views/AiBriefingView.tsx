@@ -34,6 +34,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
   onGenerateBriefing,
 }) => {
   const [briefingQuestion, setBriefingQuestion] = useState<string>("");
+  const [asked, setAsked] = useState("");
   const [briefing, setBriefing] = useState<AiCheckSummaryResponse | null>(null);
   const [briefingLoading, setBriefingLoading] = useState<boolean>(false);
 
@@ -44,6 +45,8 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
 
   const handleGenerateBriefing = async () => {
     if (!activeCheckId) return;
+    setBriefing(null);
+    setAsked(briefingQuestion.trim());
     setBriefingLoading(true);
     try {
       const res = await onGenerateBriefing(
@@ -98,7 +101,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
           >
             <FluentIcon name="sparkle" size={14} />
             <span>
-              {briefingLoading ? "Genereren..." : "Genereer Gemini-briefing"}
+              {briefingLoading ? "Genereren..." : briefingQuestion.trim() ? "Stel vraag" : "Genereer Gemini-briefing"}
             </span>
           </button>
         </div>
@@ -113,7 +116,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
           ) : (
             <div className="guide-card" style={{ background: "var(--surface-readonly)" }}>
               <div className="row-gap-6" style={{ justifyContent: "space-between" }}>
-                <strong>Managementbriefing {briefing.checkId}</strong>
+                <strong>{asked || `Managementbriefing ${briefing.checkId}`}</strong>
                 <div className="row-gap-6">
                   <SemanticPill
                     tone={briefing.mode === "gemini" ? "teal" : "warning"}
@@ -132,7 +135,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
 
               <p style={{ margin: 0, fontSize: 12.5 }}>{briefing.briefing}</p>
 
-              {briefing.knelpunten.length > 0 && (
+              {!asked && briefing.knelpunten.length > 0 && (
                 <div className="col-gap-7" style={{ gap: 5 }}>
                   <div className="field-label">Geïdentificeerde knelpunten</div>
                   {briefing.knelpunten.map((k, idx) => (
@@ -155,12 +158,12 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
                 </div>
               )}
 
-              <div className="banner banner-info" style={{ padding: "6px 9px" }}>
+              {!asked && <div className="banner banner-info" style={{ padding: "6px 9px" }}>
                 <div>
                   <strong>Aanbeveling:</strong>{" "}
                   <span style={{ color: "var(--fg)" }}>{briefing.aanbeveling}</span>
                 </div>
-              </div>
+              </div>}
               <div className="muted-text" style={{ fontSize: 11.5 }}>
                 Beperkingen: {briefing.beperkingen}
               </div>
@@ -191,7 +194,7 @@ export const AiBriefingView: React.FC<AiBriefingViewProps> = ({
               <SemanticPill tone="success">Lead-regie</SemanticPill>
             </div>
             <p className="guide-card-body">
-              Gemini genereert uitsluitend adviserende knelpuntenbriefings. Alleen een
+              Gemini beantwoordt vragen en geeft adviserende briefings. Alleen een
               ingelogde gebruiker (<span className="mono">planner</span>) kan
               taakkaarten verplaatsen of de definitieve C-check planning bevriezen.
             </p>

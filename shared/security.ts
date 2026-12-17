@@ -213,7 +213,6 @@ export const AiCheckSummaryOutputSchema = z.object({
         toelichting: z.string().min(1).max(400),
       }),
     )
-    .min(1)
     .max(6),
   aanbeveling: z.string().min(1).max(800),
   beperkingen: z.string().min(1).max(600),
